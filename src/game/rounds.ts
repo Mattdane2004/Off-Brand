@@ -8,8 +8,8 @@ import { GROUPS, MEANINGS } from './trivia'
 export type Difficulty = 'easy' | 'medium' | 'hard'
 export type RoundType = 'colour' | 'real' | 'missing' | 'name' | 'zoom' | 'blur' | 'outline' | 'swap' | 'odd' | 'meaning' | 'fake'
 
-/** The rounds a new game draws from. 'fake' is the old Spot the fake, kept so earlier dailies still replay. */
-export const PLAYABLE: RoundType[] = ['colour', 'real', 'missing', 'name', 'zoom', 'blur', 'outline', 'swap', 'odd', 'meaning']
+/** The rounds a new game draws from. 'fake' and 'missing' are only kept so earlier dailies still replay. */
+export const PLAYABLE: RoundType[] = ['colour', 'real', 'name', 'zoom', 'blur', 'outline', 'swap', 'odd', 'meaning']
 
 export const ROUND_NAMES: Record<RoundType, string> = {
   colour: 'Colour match',

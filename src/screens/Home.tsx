@@ -1,29 +1,33 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Account } from '../components/Account'
+import { BrandIcon } from '../components/BrandIcon'
+import { BRANDS } from '../game/brands'
 import { puzzleNumber } from '../game/daily'
 import type { Difficulty } from '../game/rounds'
 import { loadBest, loadDaily } from '../storage'
+import { LeaderboardView } from './LeaderboardView'
 
 interface Props {
   day: string
   onDaily: () => void
   onDailyResults: () => void
   onFree: (d: Difficulty) => void
-  onLeaderboard: () => void
 }
 
 const DIFFS: { id: Difficulty; label: string; note: string }[] = [
-  { id: 'easy', label: 'Easy', note: '5s to memorise, 30s to answer' },
-  { id: 'medium', label: 'Medium', note: '3s to memorise, 20s to answer' },
-  { id: 'hard', label: 'Hard', note: '2s to memorise, 15s, subtler fakes' },
+  { id: 'easy', label: 'Easy', note: 'Famous logos. See each colour before you rebuild it.' },
+  { id: 'medium', label: 'Medium', note: 'More brands. Colours from memory.' },
+  { id: 'hard', label: 'Hard', note: 'Every brand, subtler fakes, 15 seconds, logos in black.' },
 ]
 
-export function Home({ day, onDaily, onDailyResults, onFree, onLeaderboard }: Props) {
+/** Layout follows the client's wireframe: intro + Daily on top, Leaderboard + Practice below. */
+export function Home({ day, onDaily, onDailyResults, onFree }: Props) {
   const done = loadDaily(day)
   const [diff, setDiff] = useState<Difficulty>(() => (localStorage.getItem('ob:diff') as Difficulty) || 'medium')
   const best = loadBest(diff)
   const no = String(puzzleNumber(day)).padStart(3, '0')
-  const date = new Date(day + 'T00:00:00Z').toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' })
+  const date = new Date(day + 'T00:00:00Z').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })
+  const ticker = useMemo(() => BRANDS.filter((b) => b.tier <= 2).sort(() => Math.random() - 0.5).slice(0, 18), [])
 
   const choose = (d: Difficulty) => {
     setDiff(d)
@@ -32,79 +36,86 @@ export function Home({ day, onDaily, onDailyResults, onFree, onLeaderboard }: Pr
 
   return (
     <main className="screen home">
-      <header className="bar">
-        <span>Off Brand</span>
-        <span className="muted">
-          No. {no} · {date}
-        </span>
+      <header className="topbar">
+        <span className="wordmark-sm">Off Brand</span>
+        <Account compact />
       </header>
 
       <div className="home-grid">
-        <div className="home-intro">
+        <section className="intro">
           <h1 className="hero">
             Train
             <br />
             your
             <br />
-            eye.
+            eye<span className="signal">.</span>
           </h1>
           <p className="lede">
-            A logo design game. Rebuild colours from memory, find missing pieces, spot the fakes and fix the spacing.
-            Every brand is made up.
+            How well do you really know the world's logos? Rebuild brand colours from memory, find the missing piece, spot
+            the fakes and name the mark.
           </p>
-          <Account why="Sign in to put your daily score on the leaderboard." />
-        </div>
-
-        <div className="modes">
-          <section className="mode daily">
-            <div className="mode-head">
-              <span className="kicker">Daily</span>
-              <span className="kicker muted">Same five for everyone</span>
-            </div>
-            <h2>Today's five</h2>
-            {done ? (
-              <>
-                <p className="mode-score">
-                  <strong>{done.total.toFixed(2)}</strong> <span className="muted">/ 50</span>
-                </p>
-                <p className="muted small">You've played today. A new puzzle drops at midnight UTC.</p>
-                <button className="btn" onClick={onDailyResults}>
-                  See results →
-                </button>
-              </>
-            ) : (
-              <>
-                <p className="muted small">One go a day. Medium difficulty. Your score goes on the leaderboard.</p>
-                <button className="btn signal-btn" onClick={onDaily}>
-                  Play today's five →
-                </button>
-              </>
-            )}
-            <button className="btn ghost" onClick={onLeaderboard}>
-              Leaderboard
-            </button>
-          </section>
-
-          <section className="mode free">
-            <div className="mode-head">
-              <span className="kicker">Free play</span>
-              <span className="kicker muted">{best !== null ? `Best ${best.toFixed(2)}` : 'Unlimited'}</span>
-            </div>
-            <h2>Practice</h2>
-            <div className="segmented" role="radiogroup" aria-label="Difficulty">
-              {DIFFS.map((d) => (
-                <button key={d.id} role="radio" aria-checked={diff === d.id} className={diff === d.id ? 'on' : ''} onClick={() => choose(d.id)}>
-                  {d.label}
-                </button>
+          <div className="ticker" aria-hidden="true">
+            <div className="ticker-track">
+              {[...ticker, ...ticker].map((b, i) => (
+                <BrandIcon key={i} slug={b.slug} size={28} />
               ))}
             </div>
-            <p className="muted small">{DIFFS.find((d) => d.id === diff)?.note}</p>
-            <button className="btn" onClick={() => onFree(diff)}>
-              Play five rounds →
-            </button>
-          </section>
-        </div>
+          </div>
+        </section>
+
+        <section className="card daily-card">
+          <div className="card-head">
+            <span className="kicker">Daily · No. {no}</span>
+            <span className="kicker muted">{date}</span>
+          </div>
+          <h2>Today's five</h2>
+          {done ? (
+            <>
+              <p className="card-score">
+                <strong>{done.total.toFixed(2)}</strong> <span className="muted">/ 50</span>
+              </p>
+              <p className="muted small">Done for today. New logos at midnight.</p>
+              <button className="btn" onClick={onDailyResults}>
+                See your results →
+              </button>
+            </>
+          ) : (
+            <>
+              <p className="muted small">Same five logos for everyone. One go. Get on the leaderboard.</p>
+              <button className="btn signal-btn big-btn" onClick={onDaily}>
+                Play today's five →
+              </button>
+            </>
+          )}
+        </section>
+
+        <section className="card board-card">
+          <LeaderboardView day={day} title="Today's leaderboard" compact />
+        </section>
+
+        <section className="card practice-card">
+          <div className="card-head">
+            <span className="kicker">Practice</span>
+            <span className="kicker muted">{best !== null ? `Your best: ${best.toFixed(2)}` : 'Unlimited games'}</span>
+          </div>
+          <h2>Free play</h2>
+          <div className="segmented" role="radiogroup" aria-label="Difficulty">
+            {DIFFS.map((d) => (
+              <button key={d.id} role="radio" aria-checked={diff === d.id} className={diff === d.id ? 'on' : ''} onClick={() => choose(d.id)}>
+                {d.label}
+              </button>
+            ))}
+          </div>
+          <p className="muted small">{DIFFS.find((d) => d.id === diff)?.note}</p>
+          <button className="btn" onClick={() => onFree(diff)}>
+            Play five rounds →
+          </button>
+        </section>
       </div>
+
+      <footer className="foot muted small">
+        Logos from <a href="https://simpleicons.org">Simple Icons</a>. All trademarks belong to their owners.
+      </footer>
     </main>
   )
 }

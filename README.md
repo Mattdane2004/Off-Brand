@@ -24,7 +24,8 @@ npm run dev
 
 - **Daily:** the same five rounds for everyone, new at midnight UTC, one go per day. Signed-in players go on the daily leaderboard. The server re-scores every submission from the answers, so scores can't be faked.
 - **Free play:** five random rounds at Easy, Medium or Hard. Your best per difficulty is saved in the browser.
-- **Rounds:** Colour match (rebuild a colour from memory), Missing piece, Spot the fake, Letter spacing. Every logo is generated and fictional.
+- **Rounds:** Colour match (rebuild a famous brand colour from memory), Missing piece, Spot the fake, Name that logo.
+- **Logos:** 165 real brand logos from [Simple Icons](https://simpleicons.org) (CC0 data; the trademarks belong to their owners). They live in `src/game/brands.json`. To add or remove brands, edit the lists in `scripts/build-brands.cjs` and run `node scripts/build-brands.cjs`.
 
 ## How the pieces fit
 

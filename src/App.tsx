@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Splash } from './components/Splash'
 import { dailyRounds, DAILY_DIFFICULTY, todayKey } from './game/daily'
 import { type Answer, type Difficulty, type Round, makeGame } from './game/rounds'
 import { Game } from './screens/Game'
@@ -24,6 +25,11 @@ type Screen =
 export default function App() {
   const day = useMemo(() => todayKey(), [])
   const [screen, setScreen] = useState<Screen>(() => initialScreen(day))
+  const [splash, setSplash] = useState(() => !sessionStorage.getItem('ob:splash'))
+  const endSplash = useCallback(() => {
+    sessionStorage.setItem('ob:splash', '1')
+    setSplash(false)
+  }, [])
 
   // Keep the address bar in step, so the browser back button returns home.
   useEffect(() => {
@@ -53,6 +59,8 @@ export default function App() {
     setScreen({ name: 'results', mode: 'daily', difficulty: DAILY_DIFFICULTY, rounds: dailyRounds(day), answers: rec.answers, per: rec.per })
   }
 
+  if (splash && screen.name === 'home') return <Splash onDone={endSplash} />
+
   switch (screen.name) {
     case 'home':
       return (
@@ -63,7 +71,6 @@ export default function App() {
           }
           onDailyResults={dailyResults}
           onFree={startFree}
-          onLeaderboard={() => setScreen({ name: 'leaderboard' })}
         />
       )
     case 'leaderboard':

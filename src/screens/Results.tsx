@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react'
 import { type Leaderboard, submitDaily, useAuth } from '../api'
 import { Account } from '../components/Account'
+import { BrandIcon } from '../components/BrandIcon'
+import { Confetti, CountUp, rankTitle } from '../components/Fun'
+import { bySlug } from '../game/brands'
 import { puzzleNumber } from '../game/daily'
 import { type Answer, type Difficulty, type Round, ROUND_LESSONS, ROUND_NAMES } from '../game/rounds'
 import { loadDaily, saveDaily } from '../storage'
@@ -18,7 +21,7 @@ interface Props {
   onAgain?: () => void
 }
 
-const blocks = (s: number) => (s >= 9 ? '🟥' : s >= 6 ? '⬛' : s >= 3 ? '◼️' : '⬜')
+const blocks = (s: number) => (s >= 9 ? '🟥' : s >= 7 ? '🟧' : s >= 4 ? '🟨' : '⬜')
 
 export function Results({ mode, day, difficulty, rounds, answers, per, newBest, onHome, onAgain }: Props) {
   const total = Math.round(per.reduce((a, b) => a + b, 0) * 100) / 100
@@ -43,7 +46,7 @@ export function Results({ mode, day, difficulty, rounds, answers, per, newBest, 
 
   async function share() {
     const head = mode === 'daily' ? `Off Brand No. ${no}` : `Off Brand free play (${difficulty})`
-    const text = `${head}\n${total.toFixed(2)} / 50\n${per.map(blocks).join('')}\n${location.origin}`
+    const text = `${head}\n${total.toFixed(2)} / 50 · ${rankTitle(total)}\n${per.map(blocks).join('')}\n${location.origin}`
     try {
       if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ text })
       else {
@@ -58,6 +61,7 @@ export function Results({ mode, day, difficulty, rounds, answers, per, newBest, 
 
   return (
     <main className="screen results">
+      {total >= 38 && <Confetti colors={rounds.map((r) => '#' + bySlug(r.brand).hex).concat('#111111')} count={110} />}
       <header className="bar">
         <button className="link" onClick={onHome}>
           ← Off Brand
@@ -69,9 +73,12 @@ export function Results({ mode, day, difficulty, rounds, answers, per, newBest, 
         <div>
           <span className="kicker muted">Your score</span>
           <div className="total">
-            <span className="huge">{total.toFixed(2)}</span>
+            <span className="huge">
+              <CountUp value={total} ms={1200} />
+            </span>
             <span className="muted">/ 50</span>
           </div>
+          <p className="rank-title pop-in delay">{rankTitle(total)}</p>
           {mode === 'daily' && board?.me && (
             <p className="lede">
               You're <strong>#{board.me.rank}</strong> of {board.players} today
@@ -82,8 +89,15 @@ export function Results({ mode, day, difficulty, rounds, answers, per, newBest, 
 
           <ul className="breakdown">
             {rounds.map((r, i) => (
-              <li key={i}>
-                <span>{ROUND_NAMES[r.type]}</span>
+              <li key={i} className="pop-in" style={{ animationDelay: `${300 + i * 90}ms` }}>
+                <BrandIcon slug={r.brand} size={28} label />
+                <span className="bd-name">
+                  {ROUND_NAMES[r.type]}
+                  <span className="muted"> · {bySlug(r.brand).title}</span>
+                </span>
+                <span className="bd-bar">
+                  <span style={{ width: `${per[i] * 10}%`, animationDelay: `${400 + i * 90}ms` }} />
+                </span>
                 <strong>{per[i].toFixed(2)}</strong>
               </li>
             ))}

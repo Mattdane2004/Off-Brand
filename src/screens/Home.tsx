@@ -15,9 +15,9 @@ interface Props {
 }
 
 const DIFFS: { id: Difficulty; label: string; note: string }[] = [
-  { id: 'easy', label: 'Easy', note: 'Famous logos. See each colour before you rebuild it.' },
-  { id: 'medium', label: 'Medium', note: 'More brands. Colours from memory.' },
-  { id: 'hard', label: 'Hard', note: 'Every brand, subtler fakes, 15 seconds, logos in black.' },
+  { id: 'easy', label: 'Easy', note: 'Famous logos. 3 seconds to study each colour, 15 seconds per pick.' },
+  { id: 'medium', label: 'Medium', note: 'More brands, logos in black, subtler fakes, 10 seconds per pick.' },
+  { id: 'hard', label: 'Hard', note: 'Every brand, barely-there fakes, 7 seconds per pick.' },
 ]
 
 /** Layout follows the client's wireframe: intro + Daily on top, Leaderboard + Practice below. */

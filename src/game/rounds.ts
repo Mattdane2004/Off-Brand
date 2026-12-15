@@ -22,8 +22,9 @@ export const ROUND_LESSONS: Record<RoundType, string> = {
 }
 
 export interface Settings {
-  memoriseMs: number // how long the real colour is shown before Colour match (0 = from memory only)
-  timeLimit: number
+  memoriseMs: number // how long the real colour is shown before Colour match
+  colourTime: number // seconds to rebuild a colour
+  choiceTime: number // seconds for the pick-one rounds
   options: number // choices in Spot the fake
   colourLimit: number // colour difference that scores zero
   fakeStrength: number // 1 = obvious, smaller = subtler
@@ -31,13 +32,14 @@ export interface Settings {
   nameInColour: boolean
 }
 
+// Colour rounds are generous (you see the colour first, and near misses score well);
+// the pick-one rounds are quick and subtle.
 export const SETTINGS: Record<Difficulty, Settings> = {
-  easy: { memoriseMs: 3000, timeLimit: 25, options: 3, colourLimit: 36, fakeStrength: 0.85, tiers: 1, nameInColour: true },
-  medium: { memoriseMs: 0, timeLimit: 20, options: 4, colourLimit: 28, fakeStrength: 0.5, tiers: 2, nameInColour: true },
-  hard: { memoriseMs: 0, timeLimit: 12, options: 4, colourLimit: 22, fakeStrength: 0.3, tiers: 3, nameInColour: false },
+  easy: { memoriseMs: 3000, colourTime: 30, choiceTime: 15, options: 3, colourLimit: 45, fakeStrength: 0.7, tiers: 1, nameInColour: true },
+  medium: { memoriseMs: 2000, colourTime: 25, choiceTime: 10, options: 4, colourLimit: 38, fakeStrength: 0.4, tiers: 2, nameInColour: false },
+  hard: { memoriseMs: 1200, colourTime: 20, choiceTime: 7, options: 4, colourLimit: 30, fakeStrength: 0.25, tiers: 3, nameInColour: false },
 }
 
-/** How a copy of a logo has been altered in Spot the fake. */
 export interface Tamper {
   flip?: boolean
   rotate?: number
@@ -70,7 +72,7 @@ function missingRound(r: Rng, d: Difficulty, used: Set<string>): MissingRound {
   const answer: QuadOption = { slug: b.slug, quad }
   const options: QuadOption[] = [answer]
   // Hard: the right piece, but flipped. Otherwise pieces from other logos, from the same corner.
-  if (d === 'hard' && b.mirrorDiff > 0.15) options.push({ slug: b.slug, quad, flip: true })
+  if (d !== 'easy' && b.mirrorDiff > 0.15) options.push({ slug: b.slug, quad, flip: true })
   const others = decoys(r, b, pool(d, used, (x) => x.slug !== b.slug && x.quads[quad] > 0.2), 4, d)
   for (const o of others) {
     if (options.length >= 4) break
@@ -86,7 +88,7 @@ function fakeRound(r: Rng, d: Difficulty, used: Set<string>): FakeRound {
   const k = s.fakeStrength
   const kinds: string[] = ['rotate', 'squash', 'stroke']
   if (b.mirrorDiff > 0.15) kinds.push('flip', 'flip')
-  if (isColourful(b)) kinds.push('hue', 'hue')
+  if (isColourful(b)) kinds.push('hue')
   const kind = pick(r, kinds)
   let fake: Tamper = {}
   let tell = ''
@@ -109,8 +111,8 @@ function fakeRound(r: Rng, d: Difficulty, used: Set<string>): FakeRound {
       tell = 'The fake was made heavier.'
       break
     case 'hue':
-      fake = { hue: sign * Math.round(50 * k) }
-      tell = `The fake's colour was shifted ${Math.round(50 * k)}° round the colour wheel.`
+      fake = { hue: sign * Math.max(3, Math.round(16 * k)) }
+      tell = `The fake's colour was shifted ${Math.max(3, Math.round(16 * k))}° round the colour wheel.`
       break
   }
   return { type: 'fake', brand: b.slug, fake, options: s.options, correct: Math.floor(r() * s.options), tell }
@@ -169,7 +171,7 @@ export function scoreRound(round: Round, answer: Answer, d: Difficulty): number 
     const v = answer.value
     if (![v.h, v.s, v.b].every((n) => Number.isFinite(n))) return 0
     const dE = deltaE2000(round.target, v)
-    return round2(10 * Math.max(0, 1 - dE / SETTINGS[d].colourLimit))
+    return round2(10 * (1 - Math.pow(Math.min(1, dE / SETTINGS[d].colourLimit), 1.5)))
   }
   return answer.type === 'choice' && answer.index === round.correct ? 10 : 0
 }

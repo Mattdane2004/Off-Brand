@@ -15,12 +15,26 @@ export interface Brand {
   mirrorDiff: number // how different it looks flipped (0 = symmetric)
 }
 
-export const BRANDS = data as Brand[]
+/**
+ * Logos whose real version uses several colours or a gradient (like Instagram).
+ * A single flat brand colour would look wrong, so these are drawn in black and
+ * never used for Colour match or colour-shifted fakes.
+ */
+export const MULTICOLOUR = new Set(
+  (
+    'instagram google googlechrome googledrive googlemaps gmail mastercard firefox ebay burgerking fedex kodak dhl shell redbull ' +
+    'ups safari tinder applemusic nasa nba mlb tesco lidl carrefour figma ikea amd beatsbydre deezer opensea'
+  ).split(' '),
+)
+
+const raw = data as Brand[]
+export const BRANDS: Brand[] = raw.map((b) => (MULTICOLOUR.has(b.slug) ? { ...b, hex: '111111' } : b))
 
 export const bySlug = (slug: string) => BRANDS.find((b) => b.slug === slug)!
 
 /** Brand colours that are real colours (not black, white or grey), for Colour match. */
 export function isColourful(b: Brand): boolean {
+  if (MULTICOLOUR.has(b.slug)) return false
   const c = hexToHsb(b.hex)
   return c.s >= 25 && c.b >= 30
 }

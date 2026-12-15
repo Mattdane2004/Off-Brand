@@ -4,7 +4,7 @@ import { type Round, makeGame, makeGameV1 } from './rounds'
 export const DAILY_DIFFICULTY = 'medium' as const
 export const LAUNCH_DAY = '2026-12-15'
 /** Dailies from this day use the full set of rounds; earlier ones replay exactly as they were. */
-export const NEW_ROUNDS_DAY = '2026-12-16'
+export const NEW_ROUNDS_DAY = '2026-12-15'
 
 export function todayKey(now = new Date()): string {
   return now.toISOString().slice(0, 10)

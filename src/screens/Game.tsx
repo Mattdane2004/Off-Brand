@@ -28,13 +28,14 @@ export function Game({ rounds, difficulty, label, onDone, onQuit }: Props) {
   const [draft, setDraft] = useState<Answer>(initialDraft(round))
   const [answers, setAnswers] = useState<Answer[]>([])
   const [scores, setScores] = useState<number[]>([])
-  const [timeLeft, setTimeLeft] = useState(settings.timeLimit)
+  const [timeLeft, setTimeLeft] = useState(settings.colourTime)
   const [memLeft, setMemLeft] = useState(settings.memoriseMs)
   const [streak, setStreak] = useState(0)
   const draftRef = useRef(draft)
   draftRef.current = draft
 
   const showsMemory = round.type === 'colour' && settings.memoriseMs > 0
+  const timeLimit = round.type === 'colour' ? settings.colourTime : settings.choiceTime
 
   // Round title card
   useEffect(() => {
@@ -73,10 +74,10 @@ export function Game({ rounds, difficulty, label, onDone, onQuit }: Props) {
   // Answer timer
   useEffect(() => {
     if (phase !== 'answer') return
-    setTimeLeft(settings.timeLimit)
+    setTimeLeft(timeLimit)
     const start = Date.now()
     const id = setInterval(() => {
-      const left = settings.timeLimit - (Date.now() - start) / 1000
+      const left = timeLimit - (Date.now() - start) / 1000
       setTimeLeft(Math.max(0, left))
       if (left <= 0) {
         clearInterval(id)
@@ -84,7 +85,7 @@ export function Game({ rounds, difficulty, label, onDone, onQuit }: Props) {
       }
     }, 100)
     return () => clearInterval(id)
-  }, [phase, index, settings.timeLimit, lock])
+  }, [phase, index, timeLimit, lock])
 
   const next = useCallback(() => {
     if (index + 1 >= rounds.length) {
@@ -177,7 +178,7 @@ export function Game({ rounds, difficulty, label, onDone, onQuit }: Props) {
                 <Controls round={round} draft={draft} setDraft={setDraft} />
                 <div className="spacer" />
                 <div className={`timebar ${timeLeft <= 5 ? 'urgent' : ''}`} aria-label={`${Math.ceil(timeLeft)} seconds left`}>
-                  <div style={{ width: `${(timeLeft / settings.timeLimit) * 100}%` }} />
+                  <div style={{ width: `${(timeLeft / timeLimit) * 100}%` }} />
                 </div>
                 <button className="btn signal-btn" disabled={!draft} onClick={() => draft && lock(draft)}>
                   Lock in <span className="kbd">↵</span>

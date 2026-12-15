@@ -108,6 +108,16 @@ export function useAuth() {
   return { user, clientId, signOut }
 }
 
+async function finishAuth(path: string, body: unknown) {
+  const r = await api<{ token: string; user: User }>(path, { method: 'POST', body: JSON.stringify(body) })
+  localStorage.setItem(TOKEN_KEY, r.token)
+  setUser(r.user)
+  return r.user
+}
+
+export const signUp = (name: string, email: string, password: string) => finishAuth('/api/auth/signup', { name, email, password })
+export const logIn = (email: string, password: string) => finishAuth('/api/auth/login', { email, password })
+
 export async function renderGoogleButton(el: HTMLElement, clientId: string, onError: (msg: string) => void) {
   await loadGsi()
   const g = window.google

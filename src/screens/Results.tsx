@@ -130,7 +130,7 @@ export function Results({ mode, day, difficulty, rounds, answers, per, newBest, 
 
         {mode === 'daily' && (
           <div>
-            {!user && <Account why="Sign in with Google to post this score to today's leaderboard." />}
+            {!user && <Account why="Log in or sign up to post this score to today's leaderboard." />}
             {submitError && <p className="signal small">{submitError}</p>}
             <LeaderboardView day={day} data={board} title="Today's leaderboard" />
           </div>

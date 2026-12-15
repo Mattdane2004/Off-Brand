@@ -38,7 +38,7 @@ export function Home({ day, onDaily, onDailyResults, onFree }: Props) {
     <main className="screen home">
       <header className="topbar">
         <span className="wordmark-sm">Off Brand</span>
-        <Account compact />
+        <Account />
       </header>
 
       <div className="home-grid">

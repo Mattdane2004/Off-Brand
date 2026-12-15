@@ -1,24 +1,121 @@
+import { useEffect, useMemo, useState } from 'react'
+import { dailyRounds, DAILY_DIFFICULTY, todayKey } from './game/daily'
+import { type Answer, type Difficulty, type Round, makeGame } from './game/rounds'
+import { Game } from './screens/Game'
+import { Home } from './screens/Home'
+import { LeaderboardView } from './screens/LeaderboardView'
+import { Results } from './screens/Results'
+import { loadDaily, saveBest, saveDaily } from './storage'
+
+type Screen =
+  | { name: 'home' }
+  | { name: 'leaderboard' }
+  | { name: 'play'; mode: 'daily' | 'free'; difficulty: Difficulty; rounds: Round[]; key: string }
+  | {
+      name: 'results'
+      mode: 'daily' | 'free'
+      difficulty: Difficulty
+      rounds: Round[]
+      answers: Answer[]
+      per: number[]
+      newBest?: boolean
+    }
+
 export default function App() {
-  return (
-    <main className="screen">
-      <header className="bar">
-        <span>Off Brand</span>
-        <span className="muted">No. 000</span>
-      </header>
-      <h1 className="hero">
-        Train
-        <br />
-        your
-        <br />
-        eye.
-      </h1>
-      <p className="lede">
-        A daily logo design game. Five rounds of colour, shape and detail. Coming soon.
-      </p>
-      <div className="spacer" />
-      <button className="btn" disabled>
-        Play today's five →
-      </button>
-    </main>
-  )
+  const day = useMemo(() => todayKey(), [])
+  const [screen, setScreen] = useState<Screen>(() => initialScreen(day))
+
+  // Keep the address bar in step, so the browser back button returns home.
+  useEffect(() => {
+    const hash = screen.name === 'home' ? '' : `#/${screen.name === 'play' ? screen.mode : screen.name}`
+    if (location.hash !== hash) history.pushState(null, '', hash || location.pathname)
+    window.scrollTo(0, 0)
+  }, [screen])
+
+  useEffect(() => {
+    const onPop = () => {
+      if (!location.hash) setScreen({ name: 'home' })
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
+
+  const home = () => setScreen({ name: 'home' })
+
+  const startFree = (d: Difficulty) => {
+    const seed = Math.random().toString(36).slice(2)
+    setScreen({ name: 'play', mode: 'free', difficulty: d, rounds: makeGame(seed, d), key: seed })
+  }
+
+  const dailyResults = () => {
+    const rec = loadDaily(day)
+    if (!rec) return
+    setScreen({ name: 'results', mode: 'daily', difficulty: DAILY_DIFFICULTY, rounds: dailyRounds(day), answers: rec.answers, per: rec.per })
+  }
+
+  switch (screen.name) {
+    case 'home':
+      return (
+        <Home
+          day={day}
+          onDaily={() =>
+            setScreen({ name: 'play', mode: 'daily', difficulty: DAILY_DIFFICULTY, rounds: dailyRounds(day), key: day })
+          }
+          onDailyResults={dailyResults}
+          onFree={startFree}
+          onLeaderboard={() => setScreen({ name: 'leaderboard' })}
+        />
+      )
+    case 'leaderboard':
+      return (
+        <main className="screen narrow">
+          <header className="bar">
+            <button className="link" onClick={home}>
+              ← Off Brand
+            </button>
+            <span className="signal">Leaderboard</span>
+          </header>
+          <LeaderboardView day={day} title="Today's top 50" />
+        </main>
+      )
+    case 'play':
+      return (
+        <Game
+          key={screen.key}
+          rounds={screen.rounds}
+          difficulty={screen.difficulty}
+          label={screen.mode === 'daily' ? 'Daily' : `Free play · ${screen.difficulty}`}
+          onQuit={home}
+          onDone={(answers, per) => {
+            const total = Math.round(per.reduce((a, b) => a + b, 0) * 100) / 100
+            let newBest = false
+            if (screen.mode === 'daily') saveDaily(day, { answers, per, total })
+            else newBest = saveBest(screen.difficulty, total)
+            setScreen({ name: 'results', mode: screen.mode, difficulty: screen.difficulty, rounds: screen.rounds, answers, per, newBest })
+          }}
+        />
+      )
+    case 'results':
+      return (
+        <Results
+          mode={screen.mode}
+          day={day}
+          difficulty={screen.difficulty}
+          rounds={screen.rounds}
+          answers={screen.answers}
+          per={screen.per}
+          newBest={screen.newBest}
+          onHome={home}
+          onAgain={screen.mode === 'free' ? () => startFree(screen.difficulty) : undefined}
+        />
+      )
+  }
+}
+
+function initialScreen(day: string): Screen {
+  if (location.hash === '#/leaderboard') return { name: 'leaderboard' }
+  if (location.hash === '#/daily' && !loadDaily(day)) {
+    return { name: 'play', mode: 'daily', difficulty: DAILY_DIFFICULTY, rounds: dailyRounds(day), key: day }
+  }
+  return { name: 'home' }
 }

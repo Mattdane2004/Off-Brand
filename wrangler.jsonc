@@ -1,6 +1,7 @@
 {
-  // Cloudflare Worker that serves the built site from ./dist
+  // Cloudflare Worker: serves the built site from ./dist and runs the API in worker/index.ts
   "name": "off-brand",
+  "main": "worker/index.ts",
   "compatibility_date": "2026-12-01",
   // Build the site before every deploy, whatever the dashboard build command is
   "build": {
@@ -10,6 +11,24 @@
   "previews": {},
   "assets": {
     "directory": "./dist",
-    "not_found_handling": "single-page-application"
-  }
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    // Only /api/ requests reach the Worker code; everything else is served as static files
+    "run_worker_first": ["/api/*"]
+  },
+  // Database for players and the daily leaderboard (tables are in migrations/)
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "off-brand-db",
+      "database_id": "35f0c59f-bee5-4fd9-83aa-01fbc8b7c1a3",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    // Paste your Google OAuth client ID here to switch on "Sign in with Google".
+    // It is public (it appears in the page), so it is safe to keep in this file.
+    "GOOGLE_CLIENT_ID": ""
+  },
+  "observability": { "enabled": true }
 }

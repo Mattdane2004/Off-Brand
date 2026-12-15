@@ -40,6 +40,7 @@ const TIERS = {
       const d = ctx.getImageData(0, 0, N, N).data
       const on = (x, y) => d[(y * N + x) * 4 + 3] > 127
       const quads = [0, 0, 0, 0]
+      const cells = [0, 0, 0, 0, 0, 0, 0, 0, 0]
       let total = 0, diff = 0
       for (let y = 0; y < N; y++)
         for (let x = 0; x < N; x++) {
@@ -47,6 +48,7 @@ const TIERS = {
           if (v) {
             total++
             quads[(y < N / 2 ? 0 : 2) + (x < N / 2 ? 0 : 1)]++
+            cells[Math.floor((y * 3) / N) * 3 + Math.floor((x * 3) / N)]++
           }
           if (v !== on(N - 1 - x, y)) diff++
         }
@@ -54,6 +56,7 @@ const TIERS = {
       return {
         ...ic,
         quads: quads.map((n) => Math.round((n / q) * 100) / 100),
+        cells: cells.map((n) => Math.round((n / ((N * N) / 9)) * 100) / 100),
         fill: Math.round((total / (N * N)) * 100) / 100,
         mirrorDiff: total ? Math.round((diff / 2 / total) * 100) / 100 : 0,
       }

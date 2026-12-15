@@ -7,8 +7,11 @@ interface Props {
   size?: number
   color?: string // defaults to the brand colour
   tamper?: Tamper
-  hideQuad?: number // cover one quarter with a dashed "missing" box
+  hide?: { grid: 2 | 3; cell: number } // cover one cell with a dashed "missing" box
+  outline?: boolean // draw the shape's outline only
+  view?: [number, number, number] // centre x, centre y and width of the visible area, in the 24 x 24 icon box
   className?: string
+  style?: React.CSSProperties
   label?: boolean // give it an accessible name (off for quiz rounds, where the name is the answer)
 }
 
@@ -16,7 +19,7 @@ export function brandColor(slug: string) {
   return '#' + bySlug(slug).hex
 }
 
-export function BrandIcon({ slug, size = 120, color, tamper, hideQuad, className, label }: Props) {
+export function BrandIcon({ slug, size = 120, color, tamper, hide, outline, view, className, style, label }: Props) {
   const b = bySlug(slug)
   let fill = color ?? '#' + b.hex
   if (tamper?.hue) {
@@ -27,30 +30,37 @@ export function BrandIcon({ slug, size = 120, color, tamper, hideQuad, className
   if (tamper?.rotate) t.push(`rotate(${tamper.rotate})`)
   if (tamper?.flip) t.push('scale(-1 1)')
   if (tamper?.squash) t.push(`scale(${tamper.squash} 1)`)
+  if (tamper?.stretch) t.push(`scale(1 ${tamper.stretch})`)
   t.push('translate(-12 -12)')
+  const viewBox = view ? `${view[0] - view[2] / 2} ${view[1] - view[2] / 2} ${view[2]} ${view[2]}` : '-1 -1 26 26'
+  const strokeWidth = outline ? 0.35 : tamper?.stroke
+  const cellSize = hide ? 24 / hide.grid : 0
   return (
     <svg
       className={className}
+      style={style}
       width={size}
       height={size}
-      viewBox="-1 -1 26 26"
+      viewBox={viewBox}
       {...(label ? { role: 'img', 'aria-label': `${b.title} logo` } : { 'aria-hidden': true })}
     >
       <path
         d={b.path}
-        fill={fill}
+        fill={outline ? 'none' : fill}
         transform={t.join(' ')}
-        stroke={tamper?.stroke ? fill : undefined}
-        strokeWidth={tamper?.stroke}
+        stroke={outline || tamper?.stroke ? fill : undefined}
+        strokeWidth={strokeWidth}
         strokeLinejoin="round"
+        vectorEffect={outline ? 'non-scaling-stroke' : undefined}
+        style={outline ? { strokeWidth: 2.5 } : undefined}
       />
-      {hideQuad !== undefined && (
+      {hide && (
         <rect
           className="missing-box"
-          x={(hideQuad % 2) * 12 + 0.25}
-          y={Math.floor(hideQuad / 2) * 12 + 0.25}
-          width={11.5}
-          height={11.5}
+          x={(hide.cell % hide.grid) * cellSize + 0.25}
+          y={Math.floor(hide.cell / hide.grid) * cellSize + 0.25}
+          width={cellSize - 0.5}
+          height={cellSize - 0.5}
           fill="#FFFFFF"
           stroke="#E4202B"
           strokeWidth={0.45}
@@ -61,15 +71,36 @@ export function BrandIcon({ slug, size = 120, color, tamper, hideQuad, className
   )
 }
 
-/** One quarter of a logo, zoomed in, for Missing piece. */
-export function QuadPiece({ slug, quad, flip, color, size = 72 }: { slug: string; quad: number; flip?: boolean; color: string; size?: number }) {
+/** One cell of a logo, zoomed in, for Missing piece. Can be flipped or turned as a decoy. */
+export function CellPiece({
+  slug,
+  cell,
+  grid,
+  flip,
+  rot,
+  color,
+  size = 72,
+}: {
+  slug: string
+  cell: number
+  grid: 2 | 3
+  flip?: boolean
+  rot?: number
+  color: string
+  size?: number
+}) {
   const b = bySlug(slug)
-  const x = (quad % 2) * 12
-  const y = Math.floor(quad / 2) * 12
-  const cx = x + 6
+  const w = 24 / grid
+  const x = (cell % grid) * w
+  const y = Math.floor(cell / grid) * w
+  const cx = x + w / 2
+  const cy = y + w / 2
+  const t: string[] = []
+  if (rot) t.push(`rotate(${rot} ${cx} ${cy})`)
+  if (flip) t.push(`translate(${2 * cx} 0) scale(-1 1)`)
   return (
-    <svg width={size} height={size} viewBox={`${x} ${y} 12 12`} aria-hidden="true">
-      <g transform={flip ? `translate(${2 * cx} 0) scale(-1 1)` : undefined}>
+    <svg width={size} height={size} viewBox={`${x} ${y} ${w} ${w}`} aria-hidden="true">
+      <g transform={t.join(' ') || undefined}>
         <path d={b.path} fill={color} />
       </g>
     </svg>

@@ -11,6 +11,7 @@ export interface Brand {
   path: string // SVG path in a 24 x 24 box
   tier: 1 | 2 | 3 // 1 = everyone knows it
   quads: number[] // how filled each quarter is (top-left, top-right, bottom-left, bottom-right)
+  cells: number[] // the same for a 3 x 3 grid, row by row
   fill: number
   mirrorDiff: number // how different it looks flipped (0 = symmetric)
 }

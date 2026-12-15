@@ -184,9 +184,9 @@ a:hover { color: var(--signal); }
 
 .hero {
   margin: 8px 0 0;
-  font-size: clamp(72px, 13vw, 140px);
+  font-size: clamp(52px, 8vw, 104px);
   font-weight: 800;
-  line-height: 0.86;
+  line-height: 0.88;
   letter-spacing: -0.05em;
 }
 .lede { margin: 0; font-size: 17px; line-height: 1.5; color: #444; max-width: 46ch; }
@@ -505,3 +505,32 @@ input[type='range']::-moz-range-thumb { width: 16px; height: 36px; background: v
 .or { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; }
 .or::before, .or::after { content: ''; flex: 1; height: 1px; background: var(--line); }
 .switch { text-align: center; }
+
+.nowrap { white-space: nowrap; }
+
+/* ---------- Free play: pick the rounds ---------- */
+.mode-pick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.mode-pick button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 10px;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  text-align: left;
+  min-height: 52px;
+  transition: transform 0.15s var(--spring), box-shadow 0.15s;
+}
+.mode-pick button strong { font-size: 14px; }
+.mode-pick button span { font-size: 12px; color: var(--muted); }
+.mode-pick button:hover { transform: translate(-2px, -2px); box-shadow: 3px 3px 0 var(--ink); }
+.mode-pick button.on { background: var(--ink); color: var(--paper); }
+.mode-pick button.on span { color: #bbb; }
+@media (min-width: 1200px) { .mode-pick { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* ---------- New rounds ---------- */
+.zoom-frame { display: grid; place-items: center; overflow: hidden; }
+.choice .tag.ok { background: var(--ink); }
+.choice .tag { max-width: calc(100% - 16px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.name-grid.long .name-choice { height: auto; min-height: 56px; padding: 10px 16px 10px 32px; font-size: 16px; line-height: 1.25; }

@@ -2,7 +2,17 @@ import { useEffect, useState } from 'react'
 import { type Leaderboard, fetchLeaderboard, useAuth } from '../api'
 
 /** The daily top 50. Pass `data` to show a board you already have. */
-export function LeaderboardView({ day, data, title = 'Leaderboard' }: { day: string; data?: Leaderboard | null; title?: string }) {
+export function LeaderboardView({
+  day,
+  data,
+  title = 'Leaderboard',
+  compact = false,
+}: {
+  day: string
+  data?: Leaderboard | null
+  title?: string
+  compact?: boolean
+}) {
   const { user } = useAuth()
   const [board, setBoard] = useState<Leaderboard | null>(data ?? null)
   const [error, setError] = useState<string | null>(null)
@@ -25,10 +35,10 @@ export function LeaderboardView({ day, data, title = 'Leaderboard' }: { day: str
       </div>
       {error && <p className="muted small">Leaderboard unavailable right now.</p>}
       {!error && !board && <p className="muted small">Loading…</p>}
-      {board && board.entries.length === 0 && <p className="muted small">No scores yet today. Be the first.</p>}
+      {board && board.entries.length === 0 && <p className="muted small empty-board">No scores yet today. Play the daily and be the first name up here.</p>}
       {board && board.entries.length > 0 && (
         <ol className="board">
-          {board.entries.map((e) => (
+          {board.entries.slice(0, compact ? 8 : 50).map((e) => (
             <li key={e.rank} className={e.me ? 'me' : ''}>
               <span className="rank">{e.rank}</span>
               {e.picture ? (

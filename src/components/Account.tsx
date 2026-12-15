@@ -27,9 +27,10 @@ export function Account({ compact = false, why }: { compact?: boolean; why?: str
   }
 
   if (clientId === undefined) return null
+  if (compact && !clientId) return <span className="muted small">Sign-in coming soon</span>
 
   return (
-    <div className="account signin">
+    <div className={`account signin ${compact ? 'compact' : ''}`}>
       {why && <p className="muted small">{why}</p>}
       {clientId ? (
         <div ref={ref} className="gsi" />

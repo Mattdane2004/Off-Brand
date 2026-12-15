@@ -91,3 +91,26 @@ export function deltaE2000(c1: HSB, c2: HSB): number {
     Math.pow(dLp / Sl, 2) + Math.pow(dCp / Sc, 2) + Math.pow(dHp / Sh, 2) + Rt * (dCp / Sc) * (dHp / Sh),
   )
 }
+
+export function hexToHsb(hex: string): HSB {
+  const n = parseInt(hex.replace('#', ''), 16)
+  const r = ((n >> 16) & 255) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min
+  let h = 0
+  if (d) {
+    if (max === r) h = 60 * (((g - b) / d) % 6)
+    else if (max === g) h = 60 * ((b - r) / d + 2)
+    else h = 60 * ((r - g) / d + 4)
+  }
+  return { h: Math.round((h + 360) % 360), s: Math.round(max ? (d / max) * 100 : 0), b: Math.round(max * 100) }
+}
+
+/** Relative luminance 0-1, to decide whether a colour needs a dark or light backdrop. */
+export function luminance(hex: string): number {
+  const n = parseInt(hex.replace('#', ''), 16)
+  const lin = (c: number) => {
+    const v = c / 255
+    return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)
+  }
+  return 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255)
+}

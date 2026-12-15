@@ -3,7 +3,8 @@ import type { Answer, Difficulty } from './game/rounds'
 
 export interface DailyRecord { answers: Answer[]; per: number[]; total: number; submitted?: boolean }
 
-const dailyKey = (day: string) => `ob:daily:${day}`
+// v2: the daily was reset on 2026-12-15 to use the new rounds, so earlier saved results are ignored.
+const dailyKey = (day: string) => `ob:daily:v2:${day}`
 
 export function loadDaily(day: string): DailyRecord | null {
   try {

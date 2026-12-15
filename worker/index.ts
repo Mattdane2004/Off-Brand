@@ -1,5 +1,5 @@
 // Cloudflare Worker: serves the site and the small API behind
-// Google sign-in and the daily leaderboard.
+// Email accounts and the daily leaderboard.
 import { dailyRounds, DAILY_DIFFICULTY, isDayKey, todayKey } from '../src/game/daily'
 import { type Answer, scoreGame } from '../src/game/rounds'
 
@@ -15,7 +15,6 @@ interface D1 { prepare(sql: string): D1Stmt; batch(s: D1Stmt[]): Promise<unknown
 interface Env {
   ASSETS: { fetch(req: Request): Promise<Response> }
   DB: D1
-  GOOGLE_CLIENT_ID?: string
 }
 
 const SESSION_DAYS = 60
@@ -37,33 +36,69 @@ async function currentUser(req: Request, env: Env) {
     .first<{ id: string; name: string; picture: string | null }>()
 }
 
-async function googleSignIn(req: Request, env: Env) {
-  if (!env.GOOGLE_CLIENT_ID) return json({ error: 'Google sign-in is not set up yet' }, 503)
-  const body = (await req.json().catch(() => null)) as { credential?: string } | null
-  if (!body?.credential) return json({ error: 'Missing credential' }, 400)
-  // Google checks the token's signature for us and returns its contents.
-  const res = await fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(body.credential))
-  if (!res.ok) return json({ error: 'Invalid Google sign-in' }, 401)
-  const info = (await res.json()) as Record<string, string>
-  const issuerOk = info.iss === 'accounts.google.com' || info.iss === 'https://accounts.google.com'
-  if (info.aud !== env.GOOGLE_CLIENT_ID || !issuerOk || Number(info.exp) * 1000 < Date.now()) {
-    return json({ error: 'Invalid Google sign-in' }, 401)
-  }
-  const name = (info.given_name || info.name || 'Player').slice(0, 40)
+async function createSession(env: Env, userId: string) {
   const now = Date.now()
   const token = crypto.randomUUID() + crypto.randomUUID().replace(/-/g, '')
   await env.DB.batch([
-    env.DB.prepare(
-      'INSERT INTO users (id, name, picture, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, picture = excluded.picture',
-    ).bind(info.sub, name, info.picture || null, now),
-    env.DB.prepare('INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)').bind(
-      token,
-      info.sub,
-      now + SESSION_DAYS * 86400000,
-    ),
+    env.DB.prepare('INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)').bind(token, userId, now + SESSION_DAYS * 86400000),
     env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(now),
   ])
-  return json({ token, user: { id: info.sub, name, picture: info.picture || null } })
+  return token
+}
+
+// ---- Email and password accounts ----------------------------------------
+
+const toHex = (buf: ArrayBuffer) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('')
+const fromHex = (hex: string) => new Uint8Array(hex.match(/../g)!.map((h) => parseInt(h, 16)))
+
+async function hashPassword(password: string, saltHex?: string) {
+  const salt = saltHex ? fromHex(saltHex) : crypto.getRandomValues(new Uint8Array(16))
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits'])
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 100000 }, key, 256)
+  return { hash: toHex(bits), salt: toHex(salt.buffer as ArrayBuffer) }
+}
+
+function sameString(a: string, b: string) {
+  if (a.length !== b.length) return false
+  let diff = 0
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
+  return diff === 0
+}
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+async function signUp(req: Request, env: Env) {
+  const body = (await req.json().catch(() => null)) as { name?: string; email?: string; password?: string } | null
+  const name = (body?.name || '').trim().slice(0, 30)
+  const email = (body?.email || '').trim().toLowerCase()
+  const password = body?.password || ''
+  if (!name) return json({ error: 'Pick a display name for the leaderboard.' }, 400)
+  if (!EMAIL_RE.test(email) || email.length > 200) return json({ error: 'That email address doesn’t look right.' }, 400)
+  if (password.length < 8) return json({ error: 'Use at least 8 characters for your password.' }, 400)
+  const taken = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first()
+  if (taken) return json({ error: 'There’s already an account with that email. Try logging in.' }, 409)
+  const { hash, salt } = await hashPassword(password)
+  const id = 'email:' + crypto.randomUUID()
+  await env.DB.prepare('INSERT INTO users (id, name, picture, created_at, email, password_hash, password_salt) VALUES (?, ?, NULL, ?, ?, ?, ?)')
+    .bind(id, name, Date.now(), email, hash, salt)
+    .run()
+  return json({ token: await createSession(env, id), user: { id, name, picture: null } })
+}
+
+async function logIn(req: Request, env: Env) {
+  const body = (await req.json().catch(() => null)) as { email?: string; password?: string } | null
+  const email = (body?.email || '').trim().toLowerCase()
+  const user = await env.DB.prepare('SELECT id, name, picture, password_hash, password_salt FROM users WHERE email = ?')
+    .bind(email)
+    .first<{ id: string; name: string; picture: string | null; password_hash: string | null; password_salt: string | null }>()
+  const wrong = json({ error: 'Wrong email or password.' }, 401)
+  if (!user?.password_hash || !user.password_salt) {
+    await hashPassword(body?.password || '') // same work either way, so timing doesn't reveal which emails exist
+    return wrong
+  }
+  const { hash } = await hashPassword(body?.password || '', user.password_salt)
+  if (!sameString(hash, user.password_hash)) return wrong
+  return json({ token: await createSession(env, user.id), user: { id: user.id, name: user.name, picture: user.picture } })
 }
 
 async function submitDaily(req: Request, env: Env) {
@@ -123,8 +158,8 @@ export default {
     const url = new URL(req.url)
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req)
     try {
-      if (url.pathname === '/api/config') return json({ googleClientId: env.GOOGLE_CLIENT_ID || null })
-      if (url.pathname === '/api/auth/google' && req.method === 'POST') return googleSignIn(req, env)
+      if (url.pathname === '/api/auth/signup' && req.method === 'POST') return signUp(req, env)
+      if (url.pathname === '/api/auth/login' && req.method === 'POST') return logIn(req, env)
       if (url.pathname === '/api/me') return json({ user: await currentUser(req, env) })
       if (url.pathname === '/api/auth/signout' && req.method === 'POST') {
         const token = (req.headers.get('authorization') || '').replace('Bearer ', '')

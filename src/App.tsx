@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Splash } from './components/Splash'
 import { dailyRounds, DAILY_DIFFICULTY, todayKey } from './game/daily'
-import { type Answer, type Difficulty, type Round, makeGame } from './game/rounds'
+import { type Answer, type Difficulty, type Round, type RoundType, ROUND_NAMES, makeGame } from './game/rounds'
 import { Game } from './screens/Game'
 import { Home } from './screens/Home'
 import { LeaderboardView } from './screens/LeaderboardView'
@@ -11,7 +11,7 @@ import { loadDaily, saveBest, saveDaily } from './storage'
 type Screen =
   | { name: 'home' }
   | { name: 'leaderboard' }
-  | { name: 'play'; mode: 'daily' | 'free'; difficulty: Difficulty; rounds: Round[]; key: string }
+  | { name: 'play'; mode: 'daily' | 'free'; difficulty: Difficulty; rounds: Round[]; key: string; only?: RoundType }
   | {
       name: 'results'
       mode: 'daily' | 'free'
@@ -20,6 +20,7 @@ type Screen =
       answers: Answer[]
       per: number[]
       newBest?: boolean
+      only?: RoundType
     }
 
 export default function App() {
@@ -48,9 +49,9 @@ export default function App() {
 
   const home = () => setScreen({ name: 'home' })
 
-  const startFree = (d: Difficulty) => {
+  const startFree = (d: Difficulty, only?: RoundType) => {
     const seed = Math.random().toString(36).slice(2)
-    setScreen({ name: 'play', mode: 'free', difficulty: d, rounds: makeGame(seed, d), key: seed })
+    setScreen({ name: 'play', mode: 'free', difficulty: d, rounds: makeGame(seed, d, only), key: seed, only })
   }
 
   const dailyResults = () => {
@@ -91,14 +92,14 @@ export default function App() {
           key={screen.key}
           rounds={screen.rounds}
           difficulty={screen.difficulty}
-          label={screen.mode === 'daily' ? 'Daily' : `Free play · ${screen.difficulty}`}
+          label={screen.mode === 'daily' ? 'Daily' : `${screen.only ? ROUND_NAMES[screen.only] : 'Free play'} · ${screen.difficulty}`}
           onQuit={home}
           onDone={(answers, per) => {
             const total = Math.round(per.reduce((a, b) => a + b, 0) * 100) / 100
             let newBest = false
             if (screen.mode === 'daily') saveDaily(day, { answers, per, total })
-            else newBest = saveBest(screen.difficulty, total)
-            setScreen({ name: 'results', mode: screen.mode, difficulty: screen.difficulty, rounds: screen.rounds, answers, per, newBest })
+            else if (!screen.only) newBest = saveBest(screen.difficulty, total)
+            setScreen({ name: 'results', mode: screen.mode, difficulty: screen.difficulty, rounds: screen.rounds, answers, per, newBest, only: screen.only })
           }}
         />
       )
@@ -113,7 +114,7 @@ export default function App() {
           per={screen.per}
           newBest={screen.newBest}
           onHome={home}
-          onAgain={screen.mode === 'free' ? () => startFree(screen.difficulty) : undefined}
+          onAgain={screen.mode === 'free' ? () => startFree(screen.difficulty, screen.only) : undefined}
         />
       )
   }

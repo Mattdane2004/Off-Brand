@@ -3,7 +3,7 @@ import { Account } from '../components/Account'
 import { BrandIcon } from '../components/BrandIcon'
 import { BRANDS } from '../game/brands'
 import { puzzleNumber } from '../game/daily'
-import type { Difficulty } from '../game/rounds'
+import { type Difficulty, type RoundType, PLAYABLE, ROUND_BLURBS, ROUND_NAMES } from '../game/rounds'
 import { loadBest, loadDaily } from '../storage'
 import { LeaderboardView } from './LeaderboardView'
 
@@ -11,7 +11,7 @@ interface Props {
   day: string
   onDaily: () => void
   onDailyResults: () => void
-  onFree: (d: Difficulty) => void
+  onFree: (d: Difficulty, only?: RoundType) => void
 }
 
 const DIFFS: { id: Difficulty; label: string; note: string }[] = [
@@ -25,6 +25,11 @@ export function Home({ day, onDaily, onDailyResults, onFree }: Props) {
   const done = loadDaily(day)
   const [diff, setDiff] = useState<Difficulty>(() => (localStorage.getItem('ob:diff') as Difficulty) || 'medium')
   const best = loadBest(diff)
+  const [only, setOnly] = useState<RoundType | ''>(() => (localStorage.getItem('ob:only') as RoundType) || '')
+  const pickOnly = (t: RoundType | '') => {
+    setOnly(t)
+    localStorage.setItem('ob:only', t)
+  }
   const no = String(puzzleNumber(day)).padStart(3, '0')
   const date = new Date(day + 'T00:00:00Z').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })
   const ticker = useMemo(() => BRANDS.filter((b) => b.tier <= 2).sort(() => Math.random() - 0.5).slice(0, 18), [])
@@ -38,21 +43,19 @@ export function Home({ day, onDaily, onDailyResults, onFree }: Props) {
     <main className="screen home">
       <header className="topbar">
         <span className="wordmark-sm">Off Brand</span>
-        <Account compact />
+        <Account />
       </header>
 
       <div className="home-grid">
         <section className="intro">
           <h1 className="hero">
-            Train
-            <br />
-            your
+            <span className="nowrap">Train your</span>
             <br />
             eye<span className="signal">.</span>
           </h1>
           <p className="lede">
-            How well do you really know the world's logos? Rebuild brand colours from memory, find the missing piece, spot
-            the fakes and name the mark.
+            How well do you really know the world's logos? Rebuild brand colours from memory, spot the real one among
+            fakes, name a mark from a close-up and uncover the stories they hide.
           </p>
           <div className="ticker" aria-hidden="true">
             <div className="ticker-track">
@@ -107,8 +110,20 @@ export function Home({ day, onDaily, onDailyResults, onFree }: Props) {
             ))}
           </div>
           <p className="muted small">{DIFFS.find((d) => d.id === diff)?.note}</p>
-          <button className="btn" onClick={() => onFree(diff)}>
-            Play five rounds →
+          <div className="mode-pick" role="radiogroup" aria-label="Rounds">
+            <button role="radio" aria-checked={only === ''} className={only === '' ? 'on' : ''} onClick={() => pickOnly('')}>
+              <strong>Mix</strong>
+              <span>A bit of everything</span>
+            </button>
+            {PLAYABLE.map((t) => (
+              <button key={t} role="radio" aria-checked={only === t} className={only === t ? 'on' : ''} onClick={() => pickOnly(t)}>
+                <strong>{ROUND_NAMES[t]}</strong>
+                <span>{ROUND_BLURBS[t]}</span>
+              </button>
+            ))}
+          </div>
+          <button className="btn" onClick={() => onFree(diff, only || undefined)}>
+            Play five {only ? ROUND_NAMES[only] : 'mixed'} rounds →
           </button>
         </section>
       </div>

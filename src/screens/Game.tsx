@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { BrandIcon, QuadPiece, brandColor } from '../components/BrandIcon'
+import { BrandIcon, CellPiece, brandColor } from '../components/BrandIcon'
 import { Confetti, CountUp, backdropFor, buzz, verdict } from '../components/Fun'
 import { bySlug } from '../game/brands'
 import { type HSB, hsbToHex } from '../game/colour'
-import { type Answer, type Difficulty, type Round, ROUND_NAMES, SETTINGS, scoreRound } from '../game/rounds'
+import { type Answer, type Difficulty, type Round, ROUND_NAMES, SETTINGS, choiceCount, scoreRound, timeFor } from '../game/rounds'
 
 type Phase = 'intro' | 'memorise' | 'answer' | 'reveal'
 
@@ -35,7 +35,11 @@ export function Game({ rounds, difficulty, label, onDone, onQuit }: Props) {
   draftRef.current = draft
 
   const showsMemory = round.type === 'colour' && settings.memoriseMs > 0
-  const timeLimit = round.type === 'colour' ? settings.colourTime : settings.choiceTime
+  const timeLimit = timeFor(round, difficulty)
+  const startedAt = useRef(0)
+  const [misses, setMisses] = useState<number[]>([])
+  const missesRef = useRef(misses)
+  missesRef.current = misses
 
   // Round title card
   useEffect(() => {
@@ -60,7 +64,12 @@ export function Game({ rounds, difficulty, label, onDone, onQuit }: Props) {
   }, [phase, settings.memoriseMs])
 
   const lock = useCallback(
-    (answer: Answer) => {
+    (raw: Answer) => {
+      const fast = round.type === 'zoom' || round.type === 'blur'
+      const answer: Answer =
+        fast && raw?.type === 'choice'
+          ? { ...raw, t: Math.round((Date.now() - startedAt.current) / 100) / 10, misses: missesRef.current }
+          : raw
       const s = scoreRound(round, answer, difficulty)
       setAnswers((a) => [...a, answer])
       setScores((sc) => [...sc, s])
@@ -76,6 +85,7 @@ export function Game({ rounds, difficulty, label, onDone, onQuit }: Props) {
     if (phase !== 'answer') return
     setTimeLeft(timeLimit)
     const start = Date.now()
+    startedAt.current = start
     const id = setInterval(() => {
       const left = timeLimit - (Date.now() - start) / 1000
       setTimeLeft(Math.max(0, left))
@@ -93,26 +103,58 @@ export function Game({ rounds, difficulty, label, onDone, onQuit }: Props) {
       return
     }
     setIndex(index + 1)
+    setMisses([])
     setDraft(initialDraft(rounds[index + 1]))
     setMemLeft(settings.memoriseMs)
     setPhase('intro')
   }, [index, rounds, answers, scores, onDone, settings.memoriseMs])
 
+  /** Tap or key press on option i. Swap builds a pair; zoom and blur lock straight away (speed counts). */
+  const choose = useCallback(
+    (i: number) => {
+      if (round.type === 'swap') {
+        const cur = draftRef.current
+        const sel = cur?.type === 'pair' ? [cur.a, cur.b] : cur?.type === 'choice' ? [cur.index] : []
+        const nextSel = sel.includes(i) ? sel.filter((x) => x !== i) : [...sel, i].slice(-2)
+        setDraft(
+          nextSel.length === 2
+            ? { type: 'pair', a: nextSel[0], b: nextSel[1] }
+            : nextSel.length === 1
+              ? { type: 'choice', index: nextSel[0] }
+              : null,
+        )
+        return
+      }
+      if (round.type === 'zoom' || round.type === 'blur') {
+        // A wrong guess doesn't end the round: it is crossed out and costs points.
+        if (i === round.correct) lock({ type: 'choice', index: i })
+        else if (!missesRef.current.includes(i)) {
+          setMisses((m) => [...m, i])
+          buzz([30, 40, 30])
+        }
+        return
+      }
+      setDraft({ type: 'choice', index: i })
+    },
+    [round, lock],
+  )
+
   // Keyboard: 1-4 to pick, Enter to lock in / continue
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement && e.key !== 'Enter') return
-      const choices = round.type === 'fake' ? round.options : round.type === 'colour' ? 0 : round.options.length
       const n = Number(e.key)
-      if (phase === 'answer' && n >= 1 && n <= choices) setDraft({ type: 'choice', index: n - 1 })
+      if (phase === 'answer' && n >= 1 && n <= choiceCount(round)) choose(n - 1)
       if (e.key === 'Enter') {
-        if (phase === 'answer' && draftRef.current) lock(draftRef.current)
+        // Stop the same key press also clicking the "Next round" button that takes focus on reveal.
+        e.preventDefault()
+        if (phase === 'answer' && lockable(round, draftRef.current)) lock(draftRef.current)
         else if (phase === 'reveal') next()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [phase, round, lock, next])
+  }, [phase, round, lock, next, choose])
 
   const score = scores[index]
   const brand = bySlug(round.brand)
@@ -152,7 +194,7 @@ export function Game({ rounds, difficulty, label, onDone, onQuit }: Props) {
             aria-live="polite"
             style={{ background: stageBg(round, phase) }}
           >
-            <Stage round={round} phase={phase} draft={draft} setDraft={setDraft} difficulty={difficulty} />
+            <Stage round={round} phase={phase} draft={draft} choose={choose} difficulty={difficulty} timeLimit={timeLimit} timeLeft={timeLeft} />
             {phase === 'reveal' && score >= 9 && <Confetti colors={[brandColor(round.brand), '#111111', '#E4202B']} />}
           </section>
 
@@ -175,14 +217,16 @@ export function Game({ rounds, difficulty, label, onDone, onQuit }: Props) {
             {phase === 'answer' && (
               <>
                 <p className="prompt">{answerPrompt(round)}</p>
-                <Controls round={round} draft={draft} setDraft={setDraft} />
+                <Controls round={round} draft={draft} setDraft={setDraft} choose={choose} misses={misses} />
                 <div className="spacer" />
                 <div className={`timebar ${timeLeft <= 5 ? 'urgent' : ''}`} aria-label={`${Math.ceil(timeLeft)} seconds left`}>
                   <div style={{ width: `${(timeLeft / timeLimit) * 100}%` }} />
                 </div>
-                <button className="btn signal-btn" disabled={!draft} onClick={() => draft && lock(draft)}>
-                  Lock in <span className="kbd">↵</span>
-                </button>
+                {round.type !== 'zoom' && round.type !== 'blur' && (
+                  <button className="btn signal-btn" disabled={!lockable(round, draft)} onClick={() => draft && lock(draft)}>
+                    Lock in <span className="kbd">↵</span>
+                  </button>
+                )}
               </>
             )}
 
@@ -209,9 +253,14 @@ export function Game({ rounds, difficulty, label, onDone, onQuit }: Props) {
   )
 }
 
+function lockable(round: Round, draft: Answer) {
+  if (!draft) return false
+  return round.type === 'swap' ? draft.type === 'pair' : true
+}
+
 function stageBg(round: Round, phase: Phase) {
   if (round.type === 'colour' && phase !== 'reveal' && phase !== 'memorise') return undefined
-  if (round.type === 'fake') return undefined
+  if (['real', 'fake', 'swap', 'odd'].includes(round.type)) return undefined
   return backdropFor(brandColor(round.brand)) === '#111111' ? '#111111' : undefined
 }
 
@@ -219,12 +268,24 @@ function introLine(round: Round, easy: boolean) {
   switch (round.type) {
     case 'colour':
       return easy ? 'See the logo, then rebuild its colour.' : 'Rebuild a famous brand colour from memory.'
+    case 'real':
+      return 'Only one of these is genuine. The others are each off in a different way.'
     case 'missing':
-      return 'A corner of the logo is missing. Find it.'
+      return 'A piece of the logo is missing. Find it. Careful: some pieces are turned or flipped.'
     case 'fake':
       return "One of these isn't quite right. Find the fake."
     case 'name':
-      return 'Name the brand from its mark alone.'
+      return 'Name the brand from a cropped piece of its logo.'
+    case 'zoom':
+      return 'A close-up slowly zooms out. Name it fast: wrong guesses cost points.'
+    case 'blur':
+      return 'A blurred logo slowly sharpens. Name it fast: wrong guesses cost points.'
+    case 'swap':
+      return 'Two of these brands have swapped colours. Find both.'
+    case 'odd':
+      return 'Three of these brands have something in common. Find the one that doesn’t.'
+    case 'meaning':
+      return 'Famous marks hide stories. Do you know this one?'
   }
 }
 
@@ -237,12 +298,26 @@ function answerPrompt(round: Round) {
           What colour is the <strong>{b.title}</strong> logo?
         </>
       )
+    case 'real':
+      return 'Tap the real one.'
     case 'missing':
       return 'Which piece completes the logo?'
     case 'fake':
       return 'Tap the fake.'
     case 'name':
+    case 'zoom':
+    case 'blur':
       return 'Whose logo is this?'
+    case 'swap':
+      return 'Tap the two logos wearing each other’s colours.'
+    case 'odd':
+      return 'Which one is the odd one out?'
+    case 'meaning':
+      return (
+        <>
+          What does the <strong>{b.title}</strong> logo stand for?
+        </>
+      )
   }
 }
 
@@ -250,11 +325,66 @@ interface StageProps {
   round: Round
   phase: Phase
   draft: Answer
-  setDraft: (a: Answer) => void
+  choose: (i: number) => void
   difficulty: Difficulty
+  timeLimit: number
+  timeLeft: number
 }
 
-function Stage({ round, phase, draft, setDraft, difficulty }: StageProps) {
+const selected = (draft: Answer): number[] =>
+  draft?.type === 'pair' ? [draft.a, draft.b] : draft?.type === 'choice' ? [draft.index] : []
+
+/** A grid of tappable logos, used by Spot the real, Silhouette, Colour swap and Odd one out. */
+function Tiles({
+  n,
+  phase,
+  draft,
+  choose,
+  isRight,
+  tag,
+  render,
+}: {
+  n: number
+  phase: Phase
+  draft: Answer
+  choose: (i: number) => void
+  isRight: (i: number) => boolean
+  tag?: (i: number) => string | null
+  render: (i: number) => React.ReactNode
+}) {
+  const sel = selected(draft)
+  return (
+    <div className={`fake-grid n${n}`}>
+      {Array.from({ length: n }, (_, i) => {
+        const cls = [
+          'choice',
+          'pop-in',
+          phase !== 'reveal' && sel.includes(i) ? 'picked' : '',
+          phase === 'reveal' && isRight(i) ? 'right' : '',
+          phase === 'reveal' && sel.includes(i) && !isRight(i) ? 'wrong' : '',
+        ].join(' ')
+        const t = phase === 'reveal' ? tag?.(i) : null
+        return (
+          <button
+            key={i}
+            className={cls}
+            style={{ animationDelay: `${i * 70}ms` }}
+            disabled={phase !== 'answer'}
+            onClick={() => choose(i)}
+            aria-label={`Logo ${i + 1}`}
+            aria-pressed={sel.includes(i)}
+          >
+            {render(i)}
+            <span className="num">{i + 1}</span>
+            {t && <span className={`tag ${isRight(i) ? 'ok' : ''}`}>{t}</span>}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+function Stage({ round, phase, draft, choose, difficulty, timeLimit, timeLeft }: StageProps) {
   switch (round.type) {
     case 'colour': {
       const fill =
@@ -277,44 +407,116 @@ function Stage({ round, phase, draft, setDraft, difficulty }: StageProps) {
     }
     case 'name': {
       const color = SETTINGS[difficulty].nameInColour || phase === 'reveal' ? undefined : '#111111'
-      return <BrandIcon slug={round.brand} size={200} color={color} className="hero-icon pop-in" />
-    }
-    case 'missing':
-      return <BrandIcon slug={round.brand} size={200} hideQuad={phase === 'reveal' ? undefined : round.quad} className="hero-icon pop-in" />
-    case 'fake': {
-      const chosen = draft?.type === 'choice' ? draft.index : -1
       return (
-        <div className={`fake-grid n${round.options}`}>
-          {Array.from({ length: round.options }, (_, i) => {
-            const cls = [
-              'choice',
-              'pop-in',
-              phase !== 'reveal' && chosen === i ? 'picked' : '',
-              phase === 'reveal' && i === round.correct ? 'right' : '',
-              phase === 'reveal' && chosen === i && i !== round.correct ? 'wrong' : '',
-            ].join(' ')
-            return (
-              <button
-                key={i}
-                className={cls}
-                style={{ animationDelay: `${i * 70}ms` }}
-                disabled={phase !== 'answer'}
-                onClick={() => setDraft({ type: 'choice', index: i })}
-                aria-label={`Logo ${i + 1}`}
-                aria-pressed={chosen === i}
-              >
-                <BrandIcon slug={round.brand} size={96} tamper={i === round.correct ? round.fake : undefined} />
-                {phase === 'reveal' && i === round.correct && <span className="tag">Fake</span>}
-              </button>
-            )
-          })}
+        <BrandIcon
+          slug={round.brand}
+          size={200}
+          color={color}
+          view={phase === 'reveal' ? undefined : round.view}
+          className={`hero-icon pop-in ${round.view && phase !== 'reveal' ? 'cropped' : ''}`}
+        />
+      )
+    }
+    case 'meaning':
+      return <BrandIcon slug={round.brand} size={200} className="hero-icon pop-in" label />
+    case 'zoom': {
+      // Zoom out from an 8-unit close-up to the whole logo over the first 80% of the time.
+      const p = phase === 'reveal' ? 1 : Math.min(1, (timeLimit - timeLeft) / (timeLimit * 0.8))
+      const e = p * p
+      const w = 8 + (26 - 8) * e
+      const cx = round.focus[0] + (12 - round.focus[0]) * e
+      const cy = round.focus[1] + (12 - round.focus[1]) * e
+      return (
+        <div className="zoom-frame">
+          <BrandIcon slug={round.brand} size={200} view={[cx, cy, w]} className="hero-icon" />
         </div>
       )
     }
+    case 'blur': {
+      const p = phase === 'reveal' ? 1 : Math.min(1, (timeLimit - timeLeft) / (timeLimit * 0.8))
+      const px = 26 * Math.pow(1 - p, 1.6)
+      return <BrandIcon slug={round.brand} size={200} className="hero-icon" style={{ filter: `blur(${px.toFixed(1)}px)` }} />
+    }
+    case 'missing':
+      return (
+        <BrandIcon
+          slug={round.brand}
+          size={200}
+          hide={phase === 'reveal' ? undefined : { grid: round.grid, cell: round.cell }}
+          className="hero-icon pop-in"
+        />
+      )
+    case 'real':
+      return (
+        <Tiles
+          n={round.tiles.length}
+          phase={phase}
+          draft={draft}
+          choose={choose}
+          isRight={(i) => i === round.correct}
+          tag={(i) => (i === round.correct ? 'Real' : round.tells[i])}
+          render={(i) => <BrandIcon slug={round.brand} size={96} tamper={round.tiles[i] ?? undefined} />}
+        />
+      )
+    case 'fake':
+      return (
+        <Tiles
+          n={round.options}
+          phase={phase}
+          draft={draft}
+          choose={choose}
+          isRight={(i) => i === round.correct}
+          tag={(i) => (i === round.correct ? 'Fake' : null)}
+          render={(i) => <BrandIcon slug={round.brand} size={96} tamper={i === round.correct ? round.fake : undefined} />}
+        />
+      )
+    case 'swap': {
+      const [a, b] = round.swapped
+      const colourOf = (i: number) => {
+        if (phase === 'reveal') return undefined
+        const j = i === a ? b : i === b ? a : i
+        return brandColor(round.logos[j])
+      }
+      return (
+        <Tiles
+          n={round.logos.length}
+          phase={phase}
+          draft={draft}
+          choose={choose}
+          isRight={(i) => round.swapped.includes(i)}
+          tag={(i) => (round.swapped.includes(i) ? 'Swapped' : null)}
+          render={(i) => <BrandIcon slug={round.logos[i]} size={96} color={colourOf(i)} />}
+        />
+      )
+    }
+    case 'odd':
+      return (
+        <Tiles
+          n={round.logos.length}
+          phase={phase}
+          draft={draft}
+          choose={choose}
+          isRight={(i) => i === round.correct}
+          tag={(i) => bySlug(round.logos[i]).title}
+          render={(i) => <BrandIcon slug={round.logos[i]} size={96} />}
+        />
+      )
   }
 }
 
-function Controls({ round, draft, setDraft }: { round: Round; draft: Answer; setDraft: (a: Answer) => void }) {
+function Controls({
+  round,
+  draft,
+  setDraft,
+  choose,
+  misses,
+}: {
+  round: Round
+  draft: Answer
+  setDraft: (a: Answer) => void
+  choose: (i: number) => void
+  misses: number[]
+}) {
   if (round.type === 'colour' && draft?.type === 'colour') {
     const v = draft.value
     const set = (k: keyof HSB, n: number) => setDraft({ type: 'colour', value: { ...v, [k]: n } })
@@ -344,26 +546,27 @@ function Controls({ round, draft, setDraft }: { round: Round; draft: Answer; set
             key={i}
             className={`choice pop-in ${chosen === i ? 'picked' : ''}`}
             style={{ animationDelay: `${i * 60}ms`, background: bg }}
-            onClick={() => setDraft({ type: 'choice', index: i })}
+            onClick={() => choose(i)}
             aria-label={`Piece ${i + 1}`}
             aria-pressed={chosen === i}
           >
-            <QuadPiece slug={o.slug} quad={o.quad} flip={o.flip} color={color} />
+            <CellPiece slug={o.slug} cell={o.cell} grid={round.grid} flip={o.flip} rot={o.rot} color={color} />
             <span className="num">{i + 1}</span>
           </button>
         ))}
       </div>
     )
   }
-  if (round.type === 'name') {
+  if (round.type === 'name' || round.type === 'zoom' || round.type === 'blur' || round.type === 'meaning') {
     return (
-      <div className="name-grid">
+      <div className={`name-grid ${round.type === 'meaning' ? 'long' : ''}`}>
         {round.options.map((name, i) => (
           <button
             key={i}
-            className={`name-choice pop-in ${chosen === i ? 'picked' : ''}`}
+            className={`name-choice pop-in ${chosen === i ? 'picked' : ''} ${misses.includes(i) ? 'missed' : ''}`}
             style={{ animationDelay: `${i * 60}ms` }}
-            onClick={() => setDraft({ type: 'choice', index: i })}
+            onClick={() => choose(i)}
+            disabled={misses.includes(i)}
             aria-pressed={chosen === i}
           >
             <span className="num">{i + 1}</span>
@@ -373,7 +576,11 @@ function Controls({ round, draft, setDraft }: { round: Round; draft: Answer; set
       </div>
     )
   }
-  return <p className="muted small">Tip: press 1 to {round.type === 'fake' ? round.options : 4} to choose.</p>
+  if (round.type === 'swap') {
+    const n = selected(draft).length
+    return <p className="muted small">{n === 2 ? 'Two picked. Lock in when ready.' : `Pick ${2 - n} more.`}</p>
+  }
+  return <p className="muted small">Tip: press 1 to {choiceCount(round)} to choose.</p>
 }
 
 function Slider(props: { label: string; min: number; max: number; value: number; bg: string; onChange: (n: number) => void }) {
@@ -414,37 +621,100 @@ function Reveal({ round, answer }: { round: Round; answer: Answer }) {
       </div>
     )
   }
-  const right = answer?.type === 'choice' && answer.index === round.correct
-  if (round.type === 'missing') {
-    const color = '#' + b.hex
-    const opt = round.options[round.correct]
+  if (round.type === 'swap') {
+    const [x, y] = round.swapped.map((i) => bySlug(round.logos[i]).title)
     return (
       <div className="reveal-text">
         <p>
-          {right ? 'Right piece.' : answer ? 'Not that one. It was:' : 'Out of time. It was:'} <strong>{b.title}</strong>
+          {!answer ? 'Out of time. ' : ''}
+          <strong>{x}</strong> and <strong>{y}</strong> had swapped colours.
         </p>
-        {!right && (
-          <div className="mini-piece" style={{ background: backdropFor(color) }}>
-            <QuadPiece slug={opt.slug} quad={opt.quad} color={color} size={56} />
-          </div>
-        )}
       </div>
     )
   }
-  if (round.type === 'fake') {
-    return (
-      <div className="reveal-text">
-        <p>{right ? `You spotted the fake ${b.title} logo.` : answer ? 'That one was genuine.' : 'Out of time.'}</p>
-        <p className="muted">{round.tell}</p>
-      </div>
-    )
+  const right = answer?.type === 'choice' && answer.index === round.correct
+  const lead = right ? 'Correct.' : answer ? 'Not that one.' : 'Out of time.'
+  switch (round.type) {
+    case 'missing': {
+      const color = '#' + b.hex
+      const opt = round.options[round.correct]
+      const picked = answer?.type === 'choice' ? round.options[answer.index] : null
+      const why = picked && picked.slug === b.slug ? (picked.flip ? ' That piece was flipped.' : picked.rot ? ' That piece was turned.' : '') : ''
+      return (
+        <div className="reveal-text">
+          <p>
+            {right ? 'Right piece.' : `${lead}${why} It was:`} <strong>{b.title}</strong>
+          </p>
+          {!right && (
+            <div className="mini-piece" style={{ background: backdropFor(color) }}>
+              <CellPiece slug={opt.slug} cell={opt.cell} grid={round.grid} color={color} size={56} />
+            </div>
+          )}
+        </div>
+      )
+    }
+    case 'real':
+      return (
+        <div className="reveal-text">
+          <p>{right ? `You found the real ${b.title} logo.` : `${lead} The real one is marked.`}</p>
+          <p className="muted">Each fake is labelled with what was changed.</p>
+        </div>
+      )
+    case 'fake':
+      return (
+        <div className="reveal-text">
+          <p>{right ? `You spotted the fake ${b.title} logo.` : answer ? 'That one was genuine.' : 'Out of time.'}</p>
+          <p className="muted">{round.tell}</p>
+        </div>
+      )
+    case 'odd':
+      return (
+        <div className="reveal-text">
+          <p>
+            {right ? 'Correct. ' : `${lead} `}
+            The others are {round.group}. <strong>{b.title}</strong> is one of the {round.other}.
+          </p>
+        </div>
+      )
+    case 'meaning':
+      return (
+        <div className="reveal-text">
+          <p>
+            {right ? 'Correct. ' : `${lead} `}
+            <strong>{round.options[round.correct]}.</strong>
+          </p>
+          <p className="muted">{round.fact}</p>
+        </div>
+      )
+    case 'zoom':
+    case 'blur': {
+      const t = answer?.type === 'choice' ? answer.t : undefined
+      return (
+        <div className="reveal-text">
+          <p>
+            {right ? 'Correct, it’s ' : answer ? 'Nope, it’s ' : 'Out of time. It’s '}
+            <strong>{b.title}</strong>.
+          </p>
+          {right && t !== undefined && (
+            <p className="muted">
+              Answered in {t.toFixed(1)}s
+              {answer?.type === 'choice' && answer.misses?.length
+                ? ` after ${answer.misses.length} wrong guess${answer.misses.length > 1 ? 'es' : ''} (−3 each)`
+                : ''}
+              . Faster scores more.
+            </p>
+          )}
+        </div>
+      )
+    }
+    case 'name':
+      return (
+        <div className="reveal-text">
+          <p>
+            {right ? 'Correct, it’s ' : answer ? 'Nope, it’s ' : 'Out of time. It’s '}
+            <strong>{b.title}</strong>.
+          </p>
+        </div>
+      )
   }
-  return (
-    <div className="reveal-text">
-      <p>
-        {right ? 'Correct, it’s ' : answer ? 'Nope, it’s ' : 'Out of time. It’s '}
-        <strong>{b.title}</strong>.
-      </p>
-    </div>
-  )
 }

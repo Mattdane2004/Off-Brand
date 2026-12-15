@@ -30,15 +30,9 @@ npm run dev
 ## How the pieces fit
 
 - `src/` is the React site. `src/game/` holds the round generator and scoring, shared with the server.
-- `worker/index.ts` is the Cloudflare Worker that answers `/api/*` (Google sign-in, score submission, leaderboard).
+- `worker/index.ts` is the Cloudflare Worker that answers `/api/*` (email log in and sign up, score submission, leaderboard).
 - The leaderboard lives in a Cloudflare D1 database called `off-brand-db`. Its tables are in `migrations/`.
 
-## Switching on Google sign-in
+## Accounts
 
-1. Go to https://console.cloud.google.com/ and create a project (any name, e.g. "Off Brand").
-2. Open **APIs & Services → OAuth consent screen**, choose **External**, fill in the app name and your email, and save.
-3. Open **APIs & Services → Credentials → Create credentials → OAuth client ID**. Choose **Web application**.
-4. Under **Authorised JavaScript origins**, add your site address, e.g. `https://off-brand.mathew-640.workers.dev` (and `http://localhost:8787` for local testing).
-5. Copy the **Client ID** (ends in `.apps.googleusercontent.com`) and paste it into `GOOGLE_CLIENT_ID` in `wrangler.jsonc`.
-
-Until it's set, the site works fully but shows "Google sign-in is switching on soon" instead of the button.
+Players sign up with a display name, email and password. Passwords are hashed with PBKDF2-SHA256 in the Worker; there is no password reset yet.

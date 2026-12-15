@@ -2,6 +2,12 @@
   // Cloudflare Worker that serves the built site from ./dist
   "name": "off-brand",
   "compatibility_date": "2026-12-01",
+  // Build the site before every deploy, whatever the dashboard build command is
+  "build": {
+    "command": "npm run build"
+  },
+  // Lets Cloudflare build a preview link for each pull request
+  "previews": {},
   "assets": {
     "directory": "./dist",
     "not_found_handling": "single-page-application"

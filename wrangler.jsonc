@@ -25,10 +25,5 @@
       "migrations_dir": "migrations"
     }
   ],
-  "vars": {
-    // Paste your Google OAuth client ID here to switch on "Sign in with Google".
-    // It is public (it appears in the page), so it is safe to keep in this file.
-    "GOOGLE_CLIENT_ID": ""
-  },
   "observability": { "enabled": true }
 }

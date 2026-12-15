@@ -1,5 +1,5 @@
 // Cloudflare Worker: serves the site and the small API behind
-// Google sign-in and the daily leaderboard.
+// Email accounts and the daily leaderboard.
 import { dailyRounds, DAILY_DIFFICULTY, isDayKey, todayKey } from '../src/game/daily'
 import { type Answer, scoreGame } from '../src/game/rounds'
 
@@ -15,7 +15,6 @@ interface D1 { prepare(sql: string): D1Stmt; batch(s: D1Stmt[]): Promise<unknown
 interface Env {
   ASSETS: { fetch(req: Request): Promise<Response> }
   DB: D1
-  GOOGLE_CLIENT_ID?: string
 }
 
 const SESSION_DAYS = 60
@@ -102,28 +101,6 @@ async function logIn(req: Request, env: Env) {
   return json({ token: await createSession(env, user.id), user: { id: user.id, name: user.name, picture: user.picture } })
 }
 
-async function googleSignIn(req: Request, env: Env) {
-  if (!env.GOOGLE_CLIENT_ID) return json({ error: 'Google sign-in is not set up yet' }, 503)
-  const body = (await req.json().catch(() => null)) as { credential?: string } | null
-  if (!body?.credential) return json({ error: 'Missing credential' }, 400)
-  // Google checks the token's signature for us and returns its contents.
-  const res = await fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(body.credential))
-  if (!res.ok) return json({ error: 'Invalid Google sign-in' }, 401)
-  const info = (await res.json()) as Record<string, string>
-  const issuerOk = info.iss === 'accounts.google.com' || info.iss === 'https://accounts.google.com'
-  if (info.aud !== env.GOOGLE_CLIENT_ID || !issuerOk || Number(info.exp) * 1000 < Date.now()) {
-    return json({ error: 'Invalid Google sign-in' }, 401)
-  }
-  const name = (info.given_name || info.name || 'Player').slice(0, 40)
-  await env.DB.prepare(
-    'INSERT INTO users (id, name, picture, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, picture = excluded.picture',
-  )
-    .bind(info.sub, name, info.picture || null, Date.now())
-    .run()
-  const token = await createSession(env, info.sub)
-  return json({ token, user: { id: info.sub, name, picture: info.picture || null } })
-}
-
 async function submitDaily(req: Request, env: Env) {
   const user = await currentUser(req, env)
   if (!user) return json({ error: 'Sign in to post a score' }, 401)
@@ -181,8 +158,6 @@ export default {
     const url = new URL(req.url)
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req)
     try {
-      if (url.pathname === '/api/config') return json({ googleClientId: env.GOOGLE_CLIENT_ID || null })
-      if (url.pathname === '/api/auth/google' && req.method === 'POST') return googleSignIn(req, env)
       if (url.pathname === '/api/auth/signup' && req.method === 'POST') return signUp(req, env)
       if (url.pathname === '/api/auth/login' && req.method === 'POST') return logIn(req, env)
       if (url.pathname === '/api/me') return json({ user: await currentUser(req, env) })

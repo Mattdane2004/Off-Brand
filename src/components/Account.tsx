@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
-import { logIn, renderGoogleButton, signUp, useAuth } from '../api'
+import { logIn, signUp, useAuth } from '../api'
 
 type Mode = 'login' | 'signup'
 
@@ -46,13 +46,12 @@ export function Account({ why }: { why?: string }) {
 }
 
 function AuthDialog({ mode, setMode, onClose }: { mode: Mode; setMode: (m: Mode) => void; onClose: () => void }) {
-  const { user, clientId } = useAuth()
+  const { user } = useAuth()
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const gsi = useRef<HTMLDivElement>(null)
   const dialog = useRef<HTMLDialogElement>(null)
 
   useEffect(() => {
@@ -61,9 +60,6 @@ function AuthDialog({ mode, setMode, onClose }: { mode: Mode; setMode: (m: Mode)
   useEffect(() => {
     if (user) onClose()
   }, [user, onClose])
-  useEffect(() => {
-    if (clientId && gsi.current) renderGoogleButton(gsi.current, clientId, setError).catch(() => {})
-  }, [clientId, mode])
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -124,14 +120,6 @@ function AuthDialog({ mode, setMode, onClose }: { mode: Mode; setMode: (m: Mode)
             {busy ? 'One moment…' : mode === 'signup' ? 'Create account →' : 'Log in →'}
           </button>
         </form>
-        {clientId && (
-          <>
-            <div className="or">
-              <span>or</span>
-            </div>
-            <div ref={gsi} className="gsi" />
-          </>
-        )}
         <p className="muted small switch">
           {mode === 'signup' ? 'Already have an account? ' : 'New here? '}
           <button className="link inline-link" onClick={() => setMode(mode === 'signup' ? 'login' : 'signup')}>

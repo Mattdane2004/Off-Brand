@@ -247,7 +247,6 @@ a:hover { color: var(--signal); }
 .account img { border-radius: 50%; }
 .account.signin { flex-direction: column; align-items: flex-start; }
 .account.signin.compact { align-items: flex-end; }
-.gsi { min-height: 40px; }
 
 /* ---------- Game ---------- */
 

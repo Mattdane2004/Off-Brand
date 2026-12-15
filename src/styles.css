@@ -533,3 +533,5 @@ input[type='range']::-moz-range-thumb { width: 16px; height: 36px; background: v
 .choice .tag.ok { background: var(--ink); }
 .choice .tag { max-width: calc(100% - 16px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .name-grid.long .name-choice { height: auto; min-height: 56px; padding: 10px 16px 10px 32px; font-size: 16px; line-height: 1.25; }
+.name-choice.missed { text-decoration: line-through; color: var(--signal); border-color: var(--signal); opacity: 0.55; animation: shake 0.4s both; }
+.hero-icon.cropped { border: 2px dashed var(--line); }

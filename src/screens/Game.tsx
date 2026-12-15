@@ -37,6 +37,9 @@ export function Game({ rounds, difficulty, label, onDone, onQuit }: Props) {
   const showsMemory = round.type === 'colour' && settings.memoriseMs > 0
   const timeLimit = timeFor(round, difficulty)
   const startedAt = useRef(0)
+  const [misses, setMisses] = useState<number[]>([])
+  const missesRef = useRef(misses)
+  missesRef.current = misses
 
   // Round title card
   useEffect(() => {
@@ -64,7 +67,9 @@ export function Game({ rounds, difficulty, label, onDone, onQuit }: Props) {
     (raw: Answer) => {
       const fast = round.type === 'zoom' || round.type === 'blur'
       const answer: Answer =
-        fast && raw?.type === 'choice' ? { ...raw, t: Math.round((Date.now() - startedAt.current) / 100) / 10 } : raw
+        fast && raw?.type === 'choice'
+          ? { ...raw, t: Math.round((Date.now() - startedAt.current) / 100) / 10, misses: missesRef.current }
+          : raw
       const s = scoreRound(round, answer, difficulty)
       setAnswers((a) => [...a, answer])
       setScores((sc) => [...sc, s])
@@ -98,6 +103,7 @@ export function Game({ rounds, difficulty, label, onDone, onQuit }: Props) {
       return
     }
     setIndex(index + 1)
+    setMisses([])
     setDraft(initialDraft(rounds[index + 1]))
     setMemLeft(settings.memoriseMs)
     setPhase('intro')
@@ -120,7 +126,12 @@ export function Game({ rounds, difficulty, label, onDone, onQuit }: Props) {
         return
       }
       if (round.type === 'zoom' || round.type === 'blur') {
-        lock({ type: 'choice', index: i })
+        // A wrong guess doesn't end the round: it is crossed out and costs points.
+        if (i === round.correct) lock({ type: 'choice', index: i })
+        else if (!missesRef.current.includes(i)) {
+          setMisses((m) => [...m, i])
+          buzz([30, 40, 30])
+        }
         return
       }
       setDraft({ type: 'choice', index: i })
@@ -206,7 +217,7 @@ export function Game({ rounds, difficulty, label, onDone, onQuit }: Props) {
             {phase === 'answer' && (
               <>
                 <p className="prompt">{answerPrompt(round)}</p>
-                <Controls round={round} draft={draft} setDraft={setDraft} choose={choose} />
+                <Controls round={round} draft={draft} setDraft={setDraft} choose={choose} misses={misses} />
                 <div className="spacer" />
                 <div className={`timebar ${timeLeft <= 5 ? 'urgent' : ''}`} aria-label={`${Math.ceil(timeLeft)} seconds left`}>
                   <div style={{ width: `${(timeLeft / timeLimit) * 100}%` }} />
@@ -249,7 +260,7 @@ function lockable(round: Round, draft: Answer) {
 
 function stageBg(round: Round, phase: Phase) {
   if (round.type === 'colour' && phase !== 'reveal' && phase !== 'memorise') return undefined
-  if (['real', 'fake', 'outline', 'swap', 'odd'].includes(round.type)) return undefined
+  if (['real', 'fake', 'swap', 'odd'].includes(round.type)) return undefined
   return backdropFor(brandColor(round.brand)) === '#111111' ? '#111111' : undefined
 }
 
@@ -264,13 +275,11 @@ function introLine(round: Round, easy: boolean) {
     case 'fake':
       return "One of these isn't quite right. Find the fake."
     case 'name':
-      return 'Name the brand from its mark alone.'
+      return 'Name the brand from a cropped piece of its logo.'
     case 'zoom':
-      return 'A close-up slowly zooms out. Name it fast for more points.'
+      return 'A close-up slowly zooms out. Name it fast: wrong guesses cost points.'
     case 'blur':
-      return 'A blurred logo slowly sharpens. Name it fast for more points.'
-    case 'outline':
-      return 'No colour, no fill. Pick the right outline.'
+      return 'A blurred logo slowly sharpens. Name it fast: wrong guesses cost points.'
     case 'swap':
       return 'Two of these brands have swapped colours. Find both.'
     case 'odd':
@@ -299,12 +308,6 @@ function answerPrompt(round: Round) {
     case 'zoom':
     case 'blur':
       return 'Whose logo is this?'
-    case 'outline':
-      return (
-        <>
-          Which is the <strong>{b.title}</strong> logo?
-        </>
-      )
     case 'swap':
       return 'Tap the two logos wearing each other’s colours.'
     case 'odd':
@@ -404,7 +407,15 @@ function Stage({ round, phase, draft, choose, difficulty, timeLimit, timeLeft }:
     }
     case 'name': {
       const color = SETTINGS[difficulty].nameInColour || phase === 'reveal' ? undefined : '#111111'
-      return <BrandIcon slug={round.brand} size={200} color={color} className="hero-icon pop-in" />
+      return (
+        <BrandIcon
+          slug={round.brand}
+          size={200}
+          color={color}
+          view={phase === 'reveal' ? undefined : round.view}
+          className={`hero-icon pop-in ${round.view && phase !== 'reveal' ? 'cropped' : ''}`}
+        />
+      )
     }
     case 'meaning':
       return <BrandIcon slug={round.brand} size={200} className="hero-icon pop-in" label />
@@ -459,26 +470,6 @@ function Stage({ round, phase, draft, choose, difficulty, timeLimit, timeLeft }:
           render={(i) => <BrandIcon slug={round.brand} size={96} tamper={i === round.correct ? round.fake : undefined} />}
         />
       )
-    case 'outline':
-      return (
-        <Tiles
-          n={round.options.length}
-          phase={phase}
-          draft={draft}
-          choose={choose}
-          isRight={(i) => i === round.correct}
-          tag={(i) => (phase === 'reveal' ? (round.options[i].flip ? 'Mirrored' : bySlug(round.options[i].slug).title) : null)}
-          render={(i) => (
-            <BrandIcon
-              slug={round.options[i].slug}
-              size={96}
-              color="#111111"
-              outline={phase !== 'reveal'}
-              tamper={round.options[i].flip ? { flip: true } : undefined}
-            />
-          )}
-        />
-      )
     case 'swap': {
       const [a, b] = round.swapped
       const colourOf = (i: number) => {
@@ -518,11 +509,13 @@ function Controls({
   draft,
   setDraft,
   choose,
+  misses,
 }: {
   round: Round
   draft: Answer
   setDraft: (a: Answer) => void
   choose: (i: number) => void
+  misses: number[]
 }) {
   if (round.type === 'colour' && draft?.type === 'colour') {
     const v = draft.value
@@ -570,9 +563,10 @@ function Controls({
         {round.options.map((name, i) => (
           <button
             key={i}
-            className={`name-choice pop-in ${chosen === i ? 'picked' : ''}`}
+            className={`name-choice pop-in ${chosen === i ? 'picked' : ''} ${misses.includes(i) ? 'missed' : ''}`}
             style={{ animationDelay: `${i * 60}ms` }}
             onClick={() => choose(i)}
+            disabled={misses.includes(i)}
             aria-pressed={chosen === i}
           >
             <span className="num">{i + 1}</span>
@@ -673,15 +667,6 @@ function Reveal({ round, answer }: { round: Round; answer: Answer }) {
           <p className="muted">{round.tell}</p>
         </div>
       )
-    case 'outline':
-      return (
-        <div className="reveal-text">
-          <p>
-            {right ? 'Correct, that’s the ' : `${lead} The real `}
-            <strong>{b.title}</strong> outline is marked.
-          </p>
-        </div>
-      )
     case 'odd':
       return (
         <div className="reveal-text">
@@ -710,7 +695,15 @@ function Reveal({ round, answer }: { round: Round; answer: Answer }) {
             {right ? 'Correct, it’s ' : answer ? 'Nope, it’s ' : 'Out of time. It’s '}
             <strong>{b.title}</strong>.
           </p>
-          {right && t !== undefined && <p className="muted">Answered in {t.toFixed(1)}s. Faster scores more.</p>}
+          {right && t !== undefined && (
+            <p className="muted">
+              Answered in {t.toFixed(1)}s
+              {answer?.type === 'choice' && answer.misses?.length
+                ? ` after ${answer.misses.length} wrong guess${answer.misses.length > 1 ? 'es' : ''} (−3 each)`
+                : ''}
+              . Faster scores more.
+            </p>
+          )}
         </div>
       )
     }

@@ -6,10 +6,10 @@ import { type Rng, makeRng, pick, shuffle } from './rng'
 import { GROUPS, MEANINGS } from './trivia'
 
 export type Difficulty = 'easy' | 'medium' | 'hard'
-export type RoundType = 'colour' | 'real' | 'missing' | 'name' | 'zoom' | 'blur' | 'outline' | 'swap' | 'odd' | 'meaning' | 'fake'
+export type RoundType = 'colour' | 'real' | 'missing' | 'name' | 'zoom' | 'blur' | 'swap' | 'odd' | 'meaning' | 'fake'
 
 /** The rounds a new game draws from. 'fake' and 'missing' are only kept so earlier dailies still replay. */
-export const PLAYABLE: RoundType[] = ['colour', 'real', 'name', 'zoom', 'blur', 'outline', 'swap', 'odd', 'meaning']
+export const PLAYABLE: RoundType[] = ['colour', 'real', 'name', 'zoom', 'blur', 'swap', 'odd', 'meaning']
 
 export const ROUND_NAMES: Record<RoundType, string> = {
   colour: 'Colour match',
@@ -18,7 +18,6 @@ export const ROUND_NAMES: Record<RoundType, string> = {
   name: 'Name that logo',
   zoom: 'Zoom in',
   blur: 'Blur reveal',
-  outline: 'Silhouette',
   swap: 'Colour swap',
   odd: 'Odd one out',
   meaning: 'Hidden meaning',
@@ -32,7 +31,6 @@ export const ROUND_BLURBS: Record<RoundType, string> = {
   name: 'Name the mark',
   zoom: 'Name it from a close-up',
   blur: 'Name it through the blur',
-  outline: 'Pick the right outline',
   swap: 'Two brands swapped colours',
   odd: 'Which one doesn’t belong?',
   meaning: 'The story behind the mark',
@@ -46,7 +44,6 @@ export const ROUND_LESSONS: Record<RoundType, string> = {
   name: 'The best logos are recognisable from shape alone, even in one flat colour. That is why brands test their marks in silhouette.',
   zoom: 'A good mark has details that are unmistakably its own, even up close.',
   blur: 'Designers squint at logos to test them. If the shape still reads when blurred, it will work tiny on a phone or far away on a billboard.',
-  outline: 'Outline versions are used for engraving, embossing and signs. A strong logo survives losing its fill.',
   swap: 'Colour does a lot of the recognising. Put a logo in a rival’s colours and it starts to feel wrong straight away.',
   odd: 'Brands in the same field often share a visual language, which is why standing out is so hard.',
   meaning: 'Many famous marks hide a story. Knowing it is part of what makes people attached to a brand.',
@@ -78,19 +75,19 @@ export interface Tamper {
   squash?: number // horizontal scale
   stretch?: number // vertical scale
   hue?: number // degrees of hue shift
+  sat?: number // saturation change, points out of 100
+  bri?: number // brightness change, points out of 100
   stroke?: number // extra outline width (thickens the shapes)
 }
 
 /** A piece of a logo: one cell of a 2 x 2 or 3 x 3 grid, optionally flipped or turned. */
 export interface PieceOption { slug: string; cell: number; flip?: boolean; rot?: number }
-export interface Shape { slug: string; flip?: boolean }
 
 export interface ColourRound { type: 'colour'; brand: string; target: HSB }
 export interface RealRound { type: 'real'; brand: string; tiles: (Tamper | null)[]; correct: number; tells: string[] }
 export interface MissingRound { type: 'missing'; brand: string; grid: 2 | 3; cell: number; options: PieceOption[]; correct: number }
-export interface NameRound { type: 'name'; brand: string; options: string[]; correct: number }
+export interface NameRound { type: 'name'; brand: string; options: string[]; correct: number; view?: [number, number, number] }
 export interface ZoomRound { type: 'zoom' | 'blur'; brand: string; options: string[]; correct: number; focus: [number, number] }
-export interface OutlineRound { type: 'outline'; brand: string; options: Shape[]; correct: number }
 export interface SwapRound { type: 'swap'; brand: string; logos: string[]; swapped: [number, number] }
 export interface OddRound { type: 'odd'; brand: string; logos: string[]; correct: number; group: string; other: string }
 export interface MeaningRound { type: 'meaning'; brand: string; options: string[]; correct: number; fact: string }
@@ -101,16 +98,15 @@ export type Round =
   | MissingRound
   | NameRound
   | ZoomRound
-  | OutlineRound
   | SwapRound
   | OddRound
   | MeaningRound
   | FakeRound
 
-/** t = seconds taken, for the rounds that reward speed. */
+/** t = seconds taken and misses = wrong picks before the right one, for Zoom in and Blur reveal. */
 export type Answer =
   | { type: 'colour'; value: HSB }
-  | { type: 'choice'; index: number; t?: number }
+  | { type: 'choice'; index: number; t?: number; misses?: number[] }
   | { type: 'pair'; a: number; b: number }
   | null
 
@@ -181,32 +177,28 @@ function missingRound(r: Rng, d: Difficulty, used: Set<string>): MissingRound {
   return { type: 'missing', brand: b.slug, grid, cell, options: shuffled, correct: shuffled.indexOf(answer) }
 }
 
-const FAKE_KINDS = ['rotate', 'squash', 'stretch', 'stroke', 'flip', 'hue'] as const
-type FakeKind = (typeof FAKE_KINDS)[number]
-
-function tamperFor(kind: FakeKind, k: number, sign: number): { fake: Tamper; tell: string } {
-  switch (kind) {
-    case 'flip':
-      return { fake: { flip: true }, tell: 'mirrored' }
-    case 'rotate':
-      return { fake: { rotate: sign * Math.max(4, Math.round(20 * k)) }, tell: `tilted ${Math.max(4, Math.round(20 * k))}°` }
-    case 'squash':
-      return { fake: { squash: Math.round((1 - 0.3 * k) * 100) / 100 }, tell: 'squashed narrower' }
-    case 'stretch':
-      return { fake: { stretch: Math.round((1 - 0.3 * k) * 100) / 100 }, tell: 'squashed shorter' }
-    case 'stroke':
-      return { fake: { stroke: Math.round(1.4 * k * 100) / 100 }, tell: 'drawn heavier' }
-    case 'hue':
-      return { fake: { hue: sign * Math.max(3, Math.round(16 * k)) }, tell: `colour shifted ${Math.max(3, Math.round(16 * k))}°` }
-  }
+/** How far each colour fake moves: hue in degrees, saturation and brightness in points out of 100. */
+const COLOUR_FAKE: Record<Difficulty, { hue: number; sat: number; bri: number }> = {
+  easy: { hue: 20, sat: 32, bri: 26 },
+  medium: { hue: 11, sat: 20, bri: 16 },
+  hard: { hue: 6, sat: 12, bri: 10 },
 }
 
-/** Spot the real: one genuine logo among fakes that are each wrong in a different way. */
+/** Spot the real: one genuine logo; each fake is a different colour variant (hue, saturation, brightness). */
 function realRound(r: Rng, d: Difficulty, used: Set<string>): RealRound {
   const s = SETTINGS[d]
-  const b = pick(r, pool(d, used))
-  const kinds = FAKE_KINDS.filter((k) => (k === 'flip' ? b.mirrorDiff > 0.15 : k === 'hue' ? isColourful(b) : true))
-  const chosen = shuffle(r, [...kinds]).slice(0, s.options - 1)
+  const b = pick(r, pool(d, used, isColourful))
+  const c = hexToHsb(b.hex)
+  const k = COLOUR_FAKE[d]
+  const away = (v: number, by: number) => (v + by > 100 ? -by : v - by < 0 ? by : r() < 0.5 ? -by : by)
+  const hue = r() < 0.5 ? -k.hue : k.hue
+  const sat = away(c.s, k.sat)
+  const bri = away(c.b, k.bri)
+  const fakes: { fake: Tamper; tell: string }[] = shuffle(r, [
+    { fake: { hue }, tell: `hue ${hue > 0 ? '+' : '−'}${k.hue}°` },
+    { fake: { sat }, tell: sat > 0 ? 'more saturated' : 'less saturated' },
+    { fake: { bri }, tell: bri > 0 ? 'lighter' : 'darker' },
+  ]).slice(0, s.options - 1)
   const correct = Math.floor(r() * s.options)
   const tiles: (Tamper | null)[] = []
   const tells: string[] = []
@@ -216,9 +208,8 @@ function realRound(r: Rng, d: Difficulty, used: Set<string>): RealRound {
       tiles.push(null)
       tells.push('genuine')
     } else {
-      const t = tamperFor(chosen[f++], s.fakeStrength, r() < 0.5 ? -1 : 1)
-      tiles.push(t.fake)
-      tells.push(t.tell)
+      tiles.push(fakes[f].fake)
+      tells.push(fakes[f++].tell)
     }
   }
   return { type: 'real', brand: b.slug, tiles, correct, tells }
@@ -294,31 +285,22 @@ function nameRound(r: Rng, d: Difficulty, used: Set<string>): NameRound {
   return { type: 'name', brand: b.slug, ...nameOptions(r, d, b) }
 }
 
+/** Name that logo, cropped in so a wordmark doesn't simply spell out the answer. */
+function croppedNameRound(r: Rng, d: Difficulty, used: Set<string>): NameRound {
+  const b = pick(r, pool(d, used, (x) => x.cells.some((v) => v > 0.2 && v < 0.85)))
+  const cell = pick(r, b.cells.map((_, i) => i).filter((i) => b.cells[i] > 0.2 && b.cells[i] < 0.85))
+  const w = d === 'easy' ? 15 : d === 'medium' ? 12 : 9
+  const fit = (v: number) => Math.min(24 - w / 2, Math.max(w / 2, v))
+  const view: [number, number, number] = [fit((cell % 3) * 8 + 4), fit(Math.floor(cell / 3) * 8 + 4), w]
+  return { type: 'name', brand: b.slug, view, ...nameOptions(r, d, b) }
+}
+
 /** Zoom in / Blur reveal: name the logo as it comes into view. Faster answers score more. */
 function zoomRound(r: Rng, d: Difficulty, used: Set<string>, type: 'zoom' | 'blur'): ZoomRound {
   const b = pick(r, pool(d, used, (x) => x.cells.some((v) => v > 0.25 && v < 0.85)))
   const cell = pick(r, b.cells.map((_, i) => i).filter((i) => b.cells[i] > 0.25 && b.cells[i] < 0.85))
   const focus: [number, number] = [(cell % 3) * 8 + 4, Math.floor(cell / 3) * 8 + 4]
   return { type, brand: b.slug, focus, ...nameOptions(r, d, b) }
-}
-
-/** Silhouette: the brand is named; pick its outline from lookalike outlines. */
-function outlineRound(r: Rng, d: Difficulty, used: Set<string>): OutlineRound {
-  const b = pick(r, pool(d, used))
-  const answer: Shape = { slug: b.slug }
-  const options: Shape[] = [answer]
-  if (d === 'hard' && b.mirrorDiff > 0.15) options.push({ slug: b.slug, flip: true })
-  const candidates = BRANDS.filter((x) => x.slug !== b.slug && x.tier <= Math.max(2, SETTINGS[d].tiers))
-  // Shape matters here, not the name, so weigh fill and colour over first letters.
-  const near = candidates
-    .map((c) => ({ c, s: (1 - Math.min(1, Math.abs(c.fill - b.fill) * 3)) * (d === 'easy' ? 1 : 3) + r() * 2 }))
-    .sort((x, y) => y.s - x.s)
-  for (const n of near) {
-    if (options.length >= 4) break
-    options.push({ slug: n.c.slug })
-  }
-  const shuffled = shuffle(r, options)
-  return { type: 'outline', brand: b.slug, options: shuffled, correct: shuffled.indexOf(answer) }
 }
 
 /** Colour swap: four logos, two have traded colours. */
@@ -376,12 +358,10 @@ function makeRound(t: RoundType, r: Rng, d: Difficulty, used: Set<string>): Roun
     case 'missing':
       return missingRound(r, d, used)
     case 'name':
-      return nameRound(r, d, used)
+      return croppedNameRound(r, d, used)
     case 'zoom':
     case 'blur':
       return zoomRound(r, d, used, t)
-    case 'outline':
-      return outlineRound(r, d, used)
     case 'swap':
       return swapRound(r, d, used)
     case 'odd':
@@ -425,7 +405,7 @@ export function makeGameV1(seed: string, d: Difficulty, count = 5): Round[] {
   while (types.length < count) types.push('colour')
   const used = new Set<string>()
   return types.slice(0, count).map((t) => {
-    const round = t === 'missing' ? missingRoundV1(r, d, used) : makeRound(t, r, d, used)
+    const round = t === 'missing' ? missingRoundV1(r, d, used) : t === 'name' ? nameRound(r, d, used) : makeRound(t, r, d, used)
     used.add(round.brand)
     return round
   })
@@ -462,7 +442,9 @@ export function scoreRound(round: Round, answer: Answer, d: Difficulty): number 
     const limit = timeFor(round, d)
     const t = Number.isFinite(answer.t) ? Math.max(0, answer.t as number) : limit
     const late = Math.min(1, Math.max(0, (t - 0.15 * limit) / (0.85 * limit)))
-    return round2(10 - 6 * late)
+    // Each wrong guess before the right one costs 3 points, down to a minimum of 1.
+    const misses = Array.isArray(answer.misses) ? new Set(answer.misses.filter((m) => m !== round.correct)).size : 0
+    return round2(Math.max(1, 10 - 6 * late - 3 * misses))
   }
   return 10
 }

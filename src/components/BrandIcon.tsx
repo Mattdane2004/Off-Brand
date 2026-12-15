@@ -22,9 +22,10 @@ export function brandColor(slug: string) {
 export function BrandIcon({ slug, size = 120, color, tamper, hide, outline, view, className, style, label }: Props) {
   const b = bySlug(slug)
   let fill = color ?? '#' + b.hex
-  if (tamper?.hue) {
+  if (tamper?.hue || tamper?.sat || tamper?.bri) {
     const c = hexToHsb(fill)
-    fill = hsbToHex({ ...c, h: (c.h + tamper.hue + 360) % 360 })
+    const clamp = (v: number) => Math.max(0, Math.min(100, v))
+    fill = hsbToHex({ h: (c.h + (tamper.hue ?? 0) + 360) % 360, s: clamp(c.s + (tamper.sat ?? 0)), b: clamp(c.b + (tamper.bri ?? 0)) })
   }
   const t: string[] = ['translate(12 12)']
   if (tamper?.rotate) t.push(`rotate(${tamper.rotate})`)

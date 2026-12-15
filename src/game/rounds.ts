@@ -86,7 +86,7 @@ function fakeRound(r: Rng, d: Difficulty, used: Set<string>): FakeRound {
   const k = s.fakeStrength
   const kinds: string[] = ['rotate', 'squash', 'stroke']
   if (b.mirrorDiff > 0.15) kinds.push('flip', 'flip')
-  if (isColourful(b)) kinds.push('hue', 'hue')
+  if (isColourful(b)) kinds.push('hue')
   const kind = pick(r, kinds)
   let fake: Tamper = {}
   let tell = ''
@@ -109,8 +109,8 @@ function fakeRound(r: Rng, d: Difficulty, used: Set<string>): FakeRound {
       tell = 'The fake was made heavier.'
       break
     case 'hue':
-      fake = { hue: sign * Math.round(50 * k) }
-      tell = `The fake's colour was shifted ${Math.round(50 * k)}° round the colour wheel.`
+      fake = { hue: sign * Math.max(3, Math.round(16 * k)) }
+      tell = `The fake's colour was shifted ${Math.max(3, Math.round(16 * k))}° round the colour wheel.`
       break
   }
   return { type: 'fake', brand: b.slug, fake, options: s.options, correct: Math.floor(r() * s.options), tell }

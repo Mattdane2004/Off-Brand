@@ -32,9 +32,9 @@ export interface Settings {
 }
 
 export const SETTINGS: Record<Difficulty, Settings> = {
-  easy: { memoriseMs: 4000, timeLimit: 30, options: 3, colourLimit: 40, fakeStrength: 1, tiers: 1, nameInColour: true },
-  medium: { memoriseMs: 0, timeLimit: 25, options: 3, colourLimit: 32, fakeStrength: 0.6, tiers: 2, nameInColour: true },
-  hard: { memoriseMs: 0, timeLimit: 15, options: 4, colourLimit: 25, fakeStrength: 0.35, tiers: 3, nameInColour: false },
+  easy: { memoriseMs: 3000, timeLimit: 25, options: 3, colourLimit: 36, fakeStrength: 0.85, tiers: 1, nameInColour: true },
+  medium: { memoriseMs: 0, timeLimit: 20, options: 4, colourLimit: 28, fakeStrength: 0.5, tiers: 2, nameInColour: true },
+  hard: { memoriseMs: 0, timeLimit: 12, options: 4, colourLimit: 22, fakeStrength: 0.3, tiers: 3, nameInColour: false },
 }
 
 /** How a copy of a logo has been altered in Spot the fake. */
@@ -71,7 +71,7 @@ function missingRound(r: Rng, d: Difficulty, used: Set<string>): MissingRound {
   const options: QuadOption[] = [answer]
   // Hard: the right piece, but flipped. Otherwise pieces from other logos, from the same corner.
   if (d === 'hard' && b.mirrorDiff > 0.15) options.push({ slug: b.slug, quad, flip: true })
-  const others = shuffle(r, pool(d, used, (x) => x.slug !== b.slug && x.quads[quad] > 0.2))
+  const others = decoys(r, b, pool(d, used, (x) => x.slug !== b.slug && x.quads[quad] > 0.2), 4, d)
   for (const o of others) {
     if (options.length >= 4) break
     options.push({ slug: o.slug, quad })
@@ -116,10 +116,32 @@ function fakeRound(r: Rng, d: Difficulty, used: Set<string>): FakeRound {
   return { type: 'fake', brand: b.slug, fake, options: s.options, correct: Math.floor(r() * s.options), tell }
 }
 
+/** How easily two brands could be confused: same first letter, similar colour, similar shape. */
+function lookalike(a: Brand, b: Brand): number {
+  let score = 0
+  if (a.title[0].toLowerCase() === b.title[0].toLowerCase()) score += 3
+  if (a.title.slice(0, 2).toLowerCase() === b.title.slice(0, 2).toLowerCase()) score += 1
+  const dE = deltaE2000(hexToHsb(a.hex), hexToHsb(b.hex))
+  if (dE < 12) score += 2.5
+  else if (dE < 25) score += 1.2
+  score += Math.max(0, 1 - Math.abs(a.fill - b.fill) * 4)
+  return score
+}
+
+/** Pick n decoys, favouring lookalikes (stronger on harder levels), with some randomness. */
+function decoys(r: Rng, target: Brand, candidates: Brand[], n: number, d: Difficulty): Brand[] {
+  const weight = d === 'easy' ? 0.6 : d === 'medium' ? 1 : 1.4
+  return candidates
+    .map((c) => ({ c, s: lookalike(target, c) * weight + r() * 2.2 }))
+    .sort((x, y) => y.s - x.s)
+    .slice(0, n)
+    .map((x) => x.c)
+}
+
 function nameRound(r: Rng, d: Difficulty, used: Set<string>): NameRound {
   const b = pick(r, pool(d, used))
-  const others = shuffle(r, BRANDS.filter((x) => x.slug !== b.slug && x.tier <= Math.max(2, SETTINGS[d].tiers)))
-  const opts = shuffle(r, [b.title, ...others.slice(0, 3).map((x) => x.title)])
+  const candidates = BRANDS.filter((x) => x.slug !== b.slug && x.tier <= Math.max(2, SETTINGS[d].tiers))
+  const opts = shuffle(r, [b.title, ...decoys(r, b, candidates, 3, d).map((x) => x.title)])
   return { type: 'name', brand: b.slug, options: opts, correct: opts.indexOf(b.title) }
 }
 

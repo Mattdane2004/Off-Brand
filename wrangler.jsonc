@@ -7,8 +7,19 @@
   "build": {
     "command": "npm run build"
   },
-  // Lets Cloudflare build a preview link for each pull request
-  "previews": {},
+  // Lets Cloudflare build a preview link for each pull request.
+  // Previews don't inherit bindings, so the database is listed again here.
+  // They share the live database, so accounts made on a preview work on the live site too.
+  "previews": {
+    "d1_databases": [
+      {
+        "binding": "DB",
+        "database_name": "off-brand-db",
+        "database_id": "35f0c59f-bee5-4fd9-83aa-01fbc8b7c1a3",
+        "migrations_dir": "migrations"
+      }
+    ]
+  },
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",

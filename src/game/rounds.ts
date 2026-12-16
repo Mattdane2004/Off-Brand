@@ -1,15 +1,17 @@
 // Round generation and scoring. Pure code with no browser APIs, so the
 // Cloudflare Worker can rebuild a daily puzzle and check a submitted score.
-import { type Brand, BRANDS, isColourful } from './brands'
+import { type Brand, BRANDS as CURRENT_BRANDS, LEGACY_BRANDS, isColourful } from './brands'
 import { type HSB, deltaE2000, hexToHsb } from './colour'
 import { type Rng, makeRng, pick, shuffle } from './rng'
-import { GROUPS, MEANINGS } from './trivia'
+import { GROUPS, MEANINGS, MEANINGS_V2 } from './trivia'
 
 export type Difficulty = 'easy' | 'medium' | 'hard'
 export type RoundType = 'colour' | 'real' | 'missing' | 'name' | 'zoom' | 'blur' | 'swap' | 'odd' | 'meaning' | 'fake'
 
 /** The rounds a new game draws from. 'fake' and 'missing' are only kept so earlier dailies still replay. */
-export const PLAYABLE: RoundType[] = ['colour', 'real', 'name', 'zoom', 'blur', 'swap', 'odd', 'meaning']
+export const PLAYABLE: RoundType[] = ['colour', 'real', 'name', 'zoom', 'swap', 'odd', 'meaning']
+/** What dailies on 15 and 16 December 2026 drew from (Blur reveal was later removed). */
+const PLAYABLE_V2: RoundType[] = ['colour', 'real', 'name', 'zoom', 'blur', 'swap', 'odd', 'meaning']
 
 export const ROUND_NAMES: Record<RoundType, string> = {
   colour: 'Colour match',
@@ -127,6 +129,14 @@ export function choiceCount(round: Round): number {
   }
 }
 
+/**
+ * The brand list the generator draws from. Older dailies are rebuilt from the list as it was then,
+ * so they come out identical. Set by makeGame before each (synchronous) generation.
+ */
+let BRANDS: Brand[] = CURRENT_BRANDS
+/** 2 = the rules dailies used on 15 and 16 December 2026; 3 = current rules. */
+let RULES: 2 | 3 = 3
+
 const pool = (d: Difficulty, used: Set<string>, filter: (b: Brand) => boolean = () => true) =>
   BRANDS.filter((b) => b.tier <= SETTINGS[d].tiers && !used.has(b.slug) && filter(b))
 
@@ -185,7 +195,7 @@ const COLOUR_FAKE: Record<Difficulty, { hue: number; sat: number; bri: number }>
 }
 
 /** Spot the real: one genuine logo; each fake is a different colour variant (hue, saturation, brightness). */
-function realRound(r: Rng, d: Difficulty, used: Set<string>): RealRound {
+function realRoundV2(r: Rng, d: Difficulty, used: Set<string>): RealRound {
   const s = SETTINGS[d]
   const b = pick(r, pool(d, used, isColourful))
   const c = hexToHsb(b.hex)
@@ -213,6 +223,70 @@ function realRound(r: Rng, d: Difficulty, used: Set<string>): RealRound {
     }
   }
   return { type: 'real', brand: b.slug, tiles, correct, tells }
+}
+
+/** How far each Spot the real fake moves, by difficulty. */
+const REAL_FAKE: Record<Difficulty, { far: [number, number]; near: { hue: number; sat: number; bri: number }; shape: number }> = {
+  easy: { far: [150, 210], near: { hue: 14, sat: 22, bri: 18 }, shape: 1 },
+  medium: { far: [70, 120], near: { hue: 9, sat: 15, bri: 12 }, shape: 0.6 },
+  hard: { far: [35, 55], near: { hue: 6, sat: 10, bri: 8 }, shape: 0.35 },
+}
+
+/**
+ * Spot the real: one genuine logo and three fakes, each wrong in a different way:
+ * a different colour family, a different lockup (mirrored, tilted, stretched or reweighted),
+ * and a near miss (a small hue shift that is also darker and less saturated).
+ */
+function realRound(r: Rng, d: Difficulty, used: Set<string>): RealRound {
+  const s = SETTINGS[d]
+  const k = REAL_FAKE[d]
+  const b = pick(r, pool(d, used, isColourful))
+  const c = hexToHsb(b.hex)
+  const sign = () => (r() < 0.5 ? -1 : 1)
+
+  const farBy = Math.round(k.far[0] + r() * (k.far[1] - k.far[0])) * sign()
+  const far = { fake: { hue: farBy } as Tamper, tell: 'wrong colour' }
+
+  const shapes: { fake: Tamper; tell: string }[] = [
+    { fake: { rotate: sign() * Math.max(6, Math.round(22 * k.shape)) }, tell: 'tilted' },
+    { fake: { squash: Math.round((1 - 0.28 * k.shape) * 100) / 100 }, tell: 'squashed' },
+    { fake: { stretch: Math.round((1 - 0.28 * k.shape) * 100) / 100 }, tell: 'stretched' },
+    { fake: { stroke: Math.round(1.3 * k.shape * 100) / 100 }, tell: 'heavier' },
+  ]
+  if (b.mirrorDiff > 0.15) shapes.push({ fake: { flip: true }, tell: 'mirrored' }, { fake: { flip: true }, tell: 'mirrored' })
+  const shape = pick(r, shapes)
+
+  const near = {
+    fake: { hue: sign() * k.near.hue, sat: -Math.min(c.s, k.near.sat), bri: -Math.min(c.b - 5, k.near.bri) } as Tamper,
+    tell: 'shade off',
+  }
+
+  const fakes = shuffle(r, [far, shape, near]).slice(0, s.options - 1)
+  // Easy has three tiles: always keep the near miss so it isn't trivial.
+  if (!fakes.includes(near)) fakes[fakes.length - 1] = near
+  const correct = Math.floor(r() * s.options)
+  const tiles: (Tamper | null)[] = []
+  const tells: string[] = []
+  let f = 0
+  for (let i = 0; i < s.options; i++) {
+    if (i === correct) {
+      tiles.push(null)
+      tells.push('genuine')
+    } else {
+      tiles.push(fakes[f].fake)
+      tells.push(fakes[f++].tell)
+    }
+  }
+  return { type: 'real', brand: b.slug, tiles, correct, tells }
+}
+
+/** Hidden meaning: what does the mark stand for? Wrong answers are written for each logo, on its theme. */
+function meaningRound(r: Rng, _d: Difficulty, used: Set<string>): MeaningRound {
+  const all = MEANINGS.filter((m) => BRANDS.some((b) => b.slug === m.slug))
+  const fresh = all.filter((m) => !used.has(m.slug))
+  const m = pick(r, fresh.length ? fresh : all)
+  const options = shuffle(r, [m.answer, ...m.wrong])
+  return { type: 'meaning', brand: m.slug, options, correct: options.indexOf(m.answer), fact: m.fact }
 }
 
 /** The original Spot the fake (dailies before NEW_ROUNDS_DAY). */
@@ -340,8 +414,8 @@ function oddRound(r: Rng, d: Difficulty, used: Set<string>): OddRound {
 }
 
 /** Hidden meaning: what does the mark stand for? */
-function meaningRound(r: Rng, _d: Difficulty, used: Set<string>): MeaningRound {
-  const all = MEANINGS.filter((m) => BRANDS.some((b) => b.slug === m.slug))
+function meaningRoundV2(r: Rng, _d: Difficulty, used: Set<string>): MeaningRound {
+  const all = MEANINGS_V2.filter((m) => BRANDS.some((b) => b.slug === m.slug))
   const fresh = all.filter((m) => !used.has(m.slug))
   const m = pick(r, fresh.length ? fresh : all)
   const wrong = shuffle(r, all.filter((x) => x !== m)).slice(0, 3)
@@ -354,7 +428,7 @@ function makeRound(t: RoundType, r: Rng, d: Difficulty, used: Set<string>): Roun
     case 'colour':
       return colourRound(r, d, used)
     case 'real':
-      return realRound(r, d, used)
+      return RULES === 3 ? realRound(r, d, used) : realRoundV2(r, d, used)
     case 'missing':
       return missingRound(r, d, used)
     case 'name':
@@ -367,7 +441,7 @@ function makeRound(t: RoundType, r: Rng, d: Difficulty, used: Set<string>): Roun
     case 'odd':
       return oddRound(r, d, used)
     case 'meaning':
-      return meaningRound(r, d, used)
+      return RULES === 3 ? meaningRound(r, d, used) : meaningRoundV2(r, d, used)
     case 'fake':
       return fakeRound(r, d, used)
   }
@@ -382,12 +456,14 @@ const markUsed = (round: Round, used: Set<string>) => {
  * A game of five rounds. Mixed games have one Colour match (the signature round)
  * and four different others. Pass `only` to play five of a single kind.
  */
-export function makeGame(seed: string, d: Difficulty, only?: RoundType, count = 5): Round[] {
+export function makeGame(seed: string, d: Difficulty, only?: RoundType, count = 5, rules: 2 | 3 = 3): Round[] {
+  RULES = rules
+  BRANDS = rules === 3 ? CURRENT_BRANDS : LEGACY_BRANDS
   const r = makeRng(seed)
   let types: RoundType[]
   if (only) types = Array(count).fill(only)
   else {
-    types = shuffle(r, PLAYABLE.filter((t) => t !== 'colour')).slice(0, count - 1)
+    types = shuffle(r, (rules === 3 ? PLAYABLE : PLAYABLE_V2).filter((t) => t !== 'colour')).slice(0, count - 1)
     types.splice(Math.floor(r() * count), 0, 'colour')
   }
   const used = new Set<string>()
@@ -400,6 +476,8 @@ export function makeGame(seed: string, d: Difficulty, only?: RoundType, count = 
 
 /** The first version of the game: colour, missing, fake and name, plus a second colour. */
 export function makeGameV1(seed: string, d: Difficulty, count = 5): Round[] {
+  RULES = 2
+  BRANDS = LEGACY_BRANDS
   const r = makeRng(seed)
   const types = shuffle(r, ['colour', 'missing', 'fake', 'name'] as RoundType[])
   while (types.length < count) types.push('colour')

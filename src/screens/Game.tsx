@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { BrandIcon, CellPiece, brandColor } from '../components/BrandIcon'
 import { Confetti, CountUp, backdropFor, buzz, verdict } from '../components/Fun'
-import { bySlug } from '../game/brands'
+import { FULL_COLOUR, bySlug } from '../game/brands'
 import { type HSB, hsbToHex } from '../game/colour'
 import { type Answer, type Difficulty, type Round, ROUND_NAMES, SETTINGS, choiceCount, scoreRound, timeFor } from '../game/rounds'
 
@@ -192,7 +192,7 @@ export function Game({ rounds, difficulty, label, onDone, onQuit }: Props) {
           <section
             className={`stage ${phase === 'reveal' ? (score >= 7 ? 'good' : 'bad') : ''}`}
             aria-live="polite"
-            style={{ background: stageBg(round, phase) }}
+            style={{ background: stageBg(round, phase, difficulty) }}
           >
             <Stage round={round} phase={phase} draft={draft} choose={choose} difficulty={difficulty} timeLimit={timeLimit} timeLeft={timeLeft} />
             {phase === 'reveal' && score >= 9 && <Confetti colors={[brandColor(round.brand), '#111111', '#E4202B']} />}
@@ -258,9 +258,12 @@ function lockable(round: Round, draft: Answer) {
   return round.type === 'swap' ? draft.type === 'pair' : true
 }
 
-function stageBg(round: Round, phase: Phase) {
-  if (round.type === 'colour' && phase !== 'reveal' && phase !== 'memorise') return undefined
+/** A dark stage only when the logo is actually drawn in a light colour, so nothing ends up black on black. */
+function stageBg(round: Round, phase: Phase, difficulty: Difficulty) {
   if (['real', 'fake', 'swap', 'odd'].includes(round.type)) return undefined
+  if (round.type === 'colour' && phase !== 'reveal' && phase !== 'memorise') return undefined
+  if (round.type === 'name' && !SETTINGS[difficulty].nameInColour && phase !== 'reveal') return undefined
+  if (FULL_COLOUR[round.brand]) return undefined
   return backdropFor(brandColor(round.brand)) === '#111111' ? '#111111' : undefined
 }
 

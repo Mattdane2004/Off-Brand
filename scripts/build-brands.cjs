@@ -67,3 +67,40 @@ const TIERS = {
   fs.writeFileSync(out, JSON.stringify(measured))
   console.log(`Wrote ${measured.length} brands to ${out}`)
 })()
+
+// Full-colour versions of logos whose real artwork uses several colours or a gradient.
+// From the Iconify "logos" set (SVG Logos by Gil Barbara, CC0). Written to src/game/fullcolour.json.
+;(() => {
+  const icons = require('@iconify-json/logos/icons.json')
+  const MAP = {
+    google: 'google-icon',
+    googlechrome: 'chrome',
+    googledrive: 'google-drive-2020',
+    googlemaps: 'google-maps',
+    gmail: 'google-gmail',
+    mastercard: 'mastercard',
+    firefox: 'firefox',
+    safari: 'safari',
+    figma: 'figma',
+  }
+  const out = {}
+  for (const [slug, name] of Object.entries(MAP)) {
+    const ic = icons.icons[name]
+    if (!ic) throw new Error('Missing full-colour logo ' + name)
+    out[slug] = { w: ic.width ?? icons.width, h: ic.height ?? icons.height, body: ic.body }
+  }
+  // The set has no colour Instagram glyph, so paint the Simple Icons one with Instagram's gradient.
+  const ig = require('simple-icons').siInstagram
+  out.instagram = {
+    w: 24,
+    h: 24,
+    body:
+      '<defs><radialGradient id="ob-ig-a" cx="0.27" cy="1.07" r="1.3"><stop offset="0" stop-color="#fd5"/><stop offset="0.1" stop-color="#fd5"/>' +
+      '<stop offset="0.5" stop-color="#ff543e"/><stop offset="1" stop-color="#c837ab"/></radialGradient>' +
+      '<radialGradient id="ob-ig-b" cx="-0.17" cy="0.07" r="0.6"><stop offset="0" stop-color="#3771c8"/><stop offset="0.13" stop-color="#3771c8"/>' +
+      '<stop offset="1" stop-color="#60f" stop-opacity="0"/></radialGradient></defs>' +
+      `<path fill="url(#ob-ig-a)" d="${ig.path}"/><path fill="url(#ob-ig-b)" d="${ig.path}"/>`,
+  }
+  fs.writeFileSync(path.join(__dirname, '..', 'src', 'game', 'fullcolour.json'), JSON.stringify(out))
+  console.log(`Wrote ${Object.keys(out).length} full-colour logos`)
+})()

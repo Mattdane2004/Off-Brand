@@ -16,26 +16,46 @@ export interface Brand {
   mirrorDiff: number // how different it looks flipped (0 = symmetric)
 }
 
+import full from './fullcolour.json'
+
+/** Full-colour artwork (several colours or a gradient) for logos a single flat colour can't show. */
+export const FULL_COLOUR = full as Record<string, { w: number; h: number; body: string }>
+
 /**
- * Logos whose real version uses several colours or a gradient (like Instagram).
- * A single flat brand colour would look wrong, so these are drawn in black and
- * never used for Colour match or colour-shifted fakes.
+ * The original list of logos that were drawn in black because they use several colours.
+ * Only used to rebuild dailies from before NEW_RULES_DAY exactly as they were played.
  */
-export const MULTICOLOUR = new Set(
+const LEGACY_MULTICOLOUR = new Set(
   (
     'instagram google googlechrome googledrive googlemaps gmail mastercard firefox ebay burgerking fedex kodak dhl shell redbull ' +
     'ups safari tinder applemusic nasa nba mlb tesco lidl carrefour figma ikea amd beatsbydre deezer opensea'
   ).split(' '),
 )
 
+/** Multi-colour logos we have no faithful full-colour artwork for. They are left out of new games. */
+const REMOVED = new Set(
+  'ebay burgerking fedex kodak dhl shell redbull ups tinder applemusic nasa nba mlb tesco lidl carrefour ikea deezer'.split(' '),
+)
+
+/** Official colours where the library's colour isn't the one people know. */
+const HEX_FIX: Record<string, string> = { amd: '000000' }
+
 const raw = data as Brand[]
-export const BRANDS: Brand[] = raw.map((b) => (MULTICOLOUR.has(b.slug) ? { ...b, hex: '111111' } : b))
 
-export const bySlug = (slug: string) => BRANDS.find((b) => b.slug === slug)!
+/** The brand list as it was for earlier dailies (multi-colour logos flattened to black). */
+export const LEGACY_BRANDS: Brand[] = raw.map((b) => (LEGACY_MULTICOLOUR.has(b.slug) ? { ...b, hex: '111111' } : b))
 
-/** Brand colours that are real colours (not black, white or grey), for Colour match. */
+/** The brands new games use. */
+export const BRANDS: Brand[] = raw
+  .filter((b) => !REMOVED.has(b.slug))
+  .map((b) => (HEX_FIX[b.slug] ? { ...b, hex: HEX_FIX[b.slug] } : FULL_COLOUR[b.slug] ? { ...b, hex: '111111' } : b))
+
+const display = new Map([...LEGACY_BRANDS, ...BRANDS].map((b) => [b.slug, b]))
+export const bySlug = (slug: string) => display.get(slug)!
+
+/** Brand colours that are real colours (not black, white, grey or multi-colour), for colour rounds. */
 export function isColourful(b: Brand): boolean {
-  if (MULTICOLOUR.has(b.slug)) return false
+  if (FULL_COLOUR[b.slug]) return false
   const c = hexToHsb(b.hex)
   return c.s >= 25 && c.b >= 30
 }
